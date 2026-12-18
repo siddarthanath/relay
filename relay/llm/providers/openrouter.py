@@ -23,6 +23,12 @@ class OpenRouterLlm(OpenAILlm):
 
     ``model_name`` takes an OpenRouter-namespaced id, e.g. ``"openai/gpt-4o-mini"``,
     ``"anthropic/claude-3.5-sonnet"`` or ``"google/gemini-flash-1.5"``.
+
+    Why a subclass and not just OpenAILlm with a different base_url: the two are the
+    same on the wire, so nothing here is reimplemented. The thin subclass exists only
+    to keep its own provider identity ("openrouter", not "openai") and to let the
+    factory/registry wire it from OPENROUTER_API_KEY through the same uniform
+    (api_key, model_name) path as every other provider — no base_url special-casing.
     """
 
     DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
