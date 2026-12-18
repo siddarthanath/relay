@@ -70,8 +70,8 @@ class LlmMessage(BaseModel):
 class LlmRequest(BaseModel):
     """Request to LLM provider.
 
-    User-provided parameters for a single generation request.
-    Does NOT include API keys (those come from LLMConfig).
+    User-provided parameters for a single generation request. API keys are not part
+    of a request; they are supplied when the provider instance is created.
     """
 
     # Required user inputs
