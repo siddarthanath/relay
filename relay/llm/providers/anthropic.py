@@ -81,7 +81,6 @@ class AnthropicLlm(BaseLlm):
         kwargs = {
             **self._base_kwargs(request),
             "messages": self._convert_messages(request.messages),
-            "max_tokens": request.max_tokens or 4096,
         }
         if request.system_prompt:
             kwargs["system"] = request.system_prompt

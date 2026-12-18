@@ -12,7 +12,7 @@ import anthropic
 
 # Private Library
 from relay.llm.providers.anthropic import AnthropicLlm
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart
+from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart, DEFAULT_MAX_TOKENS
 from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError, TimeoutError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -118,10 +118,11 @@ class TestSdkAnthropicPayload:
         kwargs = llm._payload(_request())
         assert "system" not in kwargs
 
-    def test_max_tokens_defaults_to_4096_when_none(self):
+    def test_max_tokens_uses_request_default(self):
+        # Anthropic no longer carries its own fallback; the request's bounded default flows through.
         llm = _llm()
-        kwargs = llm._payload(_request(max_tokens=None))
-        assert kwargs["max_tokens"] == 4096
+        kwargs = llm._payload(_request())
+        assert kwargs["max_tokens"] == DEFAULT_MAX_TOKENS
 
     def test_max_tokens_used_when_set(self):
         llm = _llm()

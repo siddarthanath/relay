@@ -15,6 +15,7 @@ from relay.llm.schemas import (
     Usage,
     TextPart,
     ImagePart,
+    DEFAULT_MAX_TOKENS,
 )
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -136,8 +137,13 @@ class TestLlmRequest:
     def test_default_temperature(self):
         assert _request().temperature == 0.7
 
-    def test_default_max_tokens_none(self):
-        assert _request().max_tokens is None
+    def test_default_max_tokens(self):
+        # max_tokens is always bounded so worst-case cost is known pre-call.
+        assert _request().max_tokens == DEFAULT_MAX_TOKENS
+
+    def test_max_tokens_rejects_non_positive(self):
+        with pytest.raises(ValidationError):
+            _request(max_tokens=0)
 
     def test_default_system_prompt_none(self):
         assert _request().system_prompt is None

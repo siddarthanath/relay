@@ -10,6 +10,13 @@ from pydantic import BaseModel, Field
 # Private Library
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
+
+# Default output ceiling. Every request is bounded (max_tokens is never None) so a caller can
+# compute a worst-case token/cost budget — input_tokens + max_tokens — before sending, and
+# refuse the call if it would breach a budget. Override per request for longer generations.
+DEFAULT_MAX_TOKENS = 4096
+
+
 class Role(str, Enum):
     user = "user"
     assistant = "assistant"
@@ -83,8 +90,10 @@ class LlmRequest(BaseModel):
     temperature: float = Field(
         default=0.7, ge=0.0, le=2.0, description="Sampling temperature"
     )
-    max_tokens: int | None = Field(
-        default=None, description="Maximum tokens to generate"
+    max_tokens: int = Field(
+        default=DEFAULT_MAX_TOKENS,
+        ge=1,
+        description="Maximum output tokens (always bounded, so worst-case cost is known before the call)",
     )
 
     # Advanced features
