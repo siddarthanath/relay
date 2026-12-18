@@ -2,7 +2,6 @@
 
 # Standard Library
 from collections.abc import AsyncIterator
-from typing import List, Dict
 
 # Third Party Library
 import httpx
@@ -108,7 +107,7 @@ class GoogleLlm(BaseLlm):
             config_kwargs["response_schema"] = request.structured_output_schema
         return types.GenerateContentConfig(**config_kwargs)
 
-    def _convert_messages(self, messages: List[LlmMessage]) -> List[Dict]:
+    def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
         # System messages handled via system_instruction in config - exclude here.
         return [
             {
@@ -118,10 +117,10 @@ class GoogleLlm(BaseLlm):
             for msg in messages if msg.role != Role.system
         ]
 
-    def _content_parts(self, msg: LlmMessage) -> List[Dict]:
+    def _content_parts(self, msg: LlmMessage) -> list[dict]:
         # A plain-string message stays a single {"text": ...} part (backward-compat);
         # images become Gemini `inline_data` parts (base64 data + mime_type).
-        parts: List[Dict] = []
+        parts: list[dict] = []
         for part in self._parts(msg):
             if isinstance(part, ImagePart):
                 parts.append({"inline_data": {"mime_type": part.mime_type, "data": part.data}})
@@ -129,6 +128,6 @@ class GoogleLlm(BaseLlm):
                 parts.append({"text": part.text})
         return parts
 
-    async def list_models(self) -> List[str]:
+    async def list_models(self) -> list[str]:
         models = await self._client.aio.models.list()
         return sorted([m.name.replace("models/", "") for m in models])

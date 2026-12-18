@@ -2,7 +2,6 @@
 
 # Standard Library
 from collections.abc import AsyncIterator
-from typing import List, Dict
 
 # Third Party Library
 import httpx
@@ -65,7 +64,7 @@ class OpenAILlm(BaseLlm):
             total_tokens=um.total_tokens,
         )
 
-    def _payload(self, request: LlmRequest) -> Dict:
+    def _payload(self, request: LlmRequest) -> dict:
         kwargs = {
             **self._base_kwargs(request),
             "messages": self._build_messages(request),
@@ -89,15 +88,15 @@ class OpenAILlm(BaseLlm):
             }
         return kwargs
 
-    def _build_messages(self, request: LlmRequest) -> List[Dict]:
+    def _build_messages(self, request: LlmRequest) -> list[dict]:
         messages = self._convert_messages(request.messages)
         if request.system_prompt:
             messages = [{"role": "system", "content": request.system_prompt}] + messages
         return messages
 
-    def _convert_messages(self, messages: List[LlmMessage]) -> List[Dict]:
+    def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
         # OpenAI accepts system role natively - no exclusion needed.
-        converted: List[Dict] = []
+        converted: list[dict] = []
         for msg in messages:
             # Plain-string messages keep string content (backward-compat); multimodal
             # messages emit OpenAI's content-part list (text + image_url data URLs).
@@ -107,8 +106,8 @@ class OpenAILlm(BaseLlm):
                 converted.append({"role": msg.role.value, "content": self._content_parts(msg)})
         return converted
 
-    def _content_parts(self, msg: LlmMessage) -> List[Dict]:
-        parts: List[Dict] = []
+    def _content_parts(self, msg: LlmMessage) -> list[dict]:
+        parts: list[dict] = []
         for part in self._parts(msg):
             if isinstance(part, ImagePart):
                 # OpenAI takes images as a base64 data URL under image_url.
@@ -118,6 +117,6 @@ class OpenAILlm(BaseLlm):
                 parts.append({"type": "text", "text": part.text})
         return parts
 
-    async def list_models(self) -> List[str]:
+    async def list_models(self) -> list[str]:
         models = await self._client.models.list()
         return sorted([m.id for m in models.data])

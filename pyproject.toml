@@ -63,7 +63,8 @@ packages = ["relay"]
 "relay/py.typed" = "relay/py.typed"
 
 [tool.ruff.lint]
-# House style deliberately keeps typing.List/Dict (see the providers), so pyupgrade (UP)
-# rules are intentionally off. Lint is scoped to correctness only: E9 (syntax/runtime
-# errors) and F (pyflakes — unused imports, undefined names, etc.).
-select = ["E9", "F"]
+# Lint is scoped to: E9 (syntax/runtime errors), F (pyflakes — unused imports, undefined
+# names, etc.) and UP (pyupgrade). UP enforces modern built-in generics (list/dict) and
+# the X | None union syntax over typing.List/Dict/Optional/Union, matching requires-python
+# >= 3.10.
+select = ["E9", "F", "UP"]

@@ -1,7 +1,7 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
-from typing import List, Literal, Union, Annotated
+from typing import Literal, Annotated
 from enum import Enum
 
 # Third Party Library
@@ -57,7 +57,7 @@ class ImagePart(BaseModel):
 
 
 # Discriminated on ``type`` so pydantic can parse plain dicts into the right part.
-ContentPart = Annotated[Union[TextPart, ImagePart], Field(discriminator="type")]
+ContentPart = Annotated[TextPart | ImagePart, Field(discriminator="type")]
 
 
 class LlmMessage(BaseModel):
@@ -70,7 +70,7 @@ class LlmMessage(BaseModel):
     role: Role = Field(
         description="Message role: user, assistant, or system"
     )
-    content: Union[str, List[ContentPart]] = Field(
+    content: str | list[ContentPart] = Field(
         description="Message content: plain text or a list of text/image parts"
     )
 
@@ -82,7 +82,7 @@ class LlmRequest(BaseModel):
     """
 
     # Required user inputs
-    messages: List[LlmMessage] = Field(
+    messages: list[LlmMessage] = Field(
         description="Conversation history including current user message"
     )
 

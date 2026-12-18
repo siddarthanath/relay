@@ -3,7 +3,6 @@
 # Standard Library
 import json
 from collections.abc import AsyncIterator
-from typing import List, Dict
 
 # Third Party Library
 import httpx
@@ -77,7 +76,7 @@ class AnthropicLlm(BaseLlm):
         # Model failed to emit the tool call it was forced into — treat as malformed.
         raise BadRequestError("Structured output tool call was not present in the response")
 
-    def _payload(self, request: LlmRequest) -> Dict:
+    def _payload(self, request: LlmRequest) -> dict:
         kwargs = {
             **self._base_kwargs(request),
             "messages": self._convert_messages(request.messages),
@@ -99,9 +98,9 @@ class AnthropicLlm(BaseLlm):
             kwargs["tool_choice"] = {"type": "tool", "name": STRUCTURED_OUTPUT_NAME}
         return kwargs
 
-    def _convert_messages(self, messages: List[LlmMessage]) -> List[Dict]:
+    def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
         # System messages handled via top-level system param - exclude here.
-        converted: List[Dict] = []
+        converted: list[dict] = []
         for msg in messages:
             if msg.role == Role.system:
                 continue
@@ -113,8 +112,8 @@ class AnthropicLlm(BaseLlm):
                 converted.append({"role": msg.role.value, "content": self._content_parts(msg)})
         return converted
 
-    def _content_parts(self, msg: LlmMessage) -> List[Dict]:
-        blocks: List[Dict] = []
+    def _content_parts(self, msg: LlmMessage) -> list[dict]:
+        blocks: list[dict] = []
         for part in self._parts(msg):
             if isinstance(part, ImagePart):
                 # Anthropic image block: base64 source with media_type + data.
@@ -126,7 +125,7 @@ class AnthropicLlm(BaseLlm):
                 blocks.append({"type": "text", "text": part.text})
         return blocks
 
-    async def list_models(self) -> List[str]:
+    async def list_models(self) -> list[str]:
         # Anthropic's SDK has no official model-listing method yet, so fall back to a
         # direct httpx call against the /v1/models endpoint.
         async with httpx.AsyncClient() as client:

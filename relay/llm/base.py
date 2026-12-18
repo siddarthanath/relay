@@ -7,7 +7,7 @@ import random
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import contextmanager
-from typing import Literal, overload, List, Dict
+from typing import Literal, overload
 
 # Third Party Library
 import jsonschema
@@ -93,7 +93,7 @@ class BaseLlm(ABC):
         return self._stream(request) if stream else await self._generate_with_retries(request)
 
     @abstractmethod
-    async def list_models(self) -> List[str]:
+    async def list_models(self) -> list[str]:
         """Return the provider's available model ids, sorted."""
         raise NotImplementedError("Subclasses must implement this method")
 
@@ -158,7 +158,7 @@ class BaseLlm(ABC):
     # ───────────────────────────── Shared multimodal / structured helpers ───────────────────────────── #
 
     @staticmethod
-    def _parts(message: LlmMessage) -> List[ContentPart]:
+    def _parts(message: LlmMessage) -> list[ContentPart]:
         """Normalise a message's content into a list of parts.
 
         A plain-string content is treated as a single text part, preserving
@@ -239,6 +239,6 @@ class BaseLlm(ABC):
         raise NotImplementedError("Subclasses must implement this method")
 
     @abstractmethod
-    def _convert_messages(self, messages: List[LlmMessage]) -> List[Dict]:
+    def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
         """Convert Relay messages into the provider's message shape."""
         raise NotImplementedError("Subclasses must implement this method")
