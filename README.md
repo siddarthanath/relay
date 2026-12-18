@@ -202,18 +202,6 @@ Both prompt for provider and API key at launch - nothing hardcoded, nothing stor
 > The CLI needs the `cli` extra (`pip install -e ".[cli]"`) and the Streamlit app needs the `ui` extra (`pip install -e ".[ui]"`). Both are included in `all`.
 
 
-## Roadmap
-
-| Version | Feature | Status |
-|:---:|:---| :---|
-| v1 | Non-streaming, streaming, system prompts | ✓
-| v2 | Thinking mode (o1, Claude extended thinking) | ✗
-| v3 | Tool and function calling | ✗
-| v4 | Image generation | ✗
-| v5 | Voice generation | ✗
-
----
-
 ## Citation
 
 If you use Relay in your work, please cite:
