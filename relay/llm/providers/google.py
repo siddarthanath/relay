@@ -13,12 +13,14 @@ from google.genai import errors as genai_errors
 # Private Library
 from relay.llm.base import BaseLlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
-from relay.llm.errors import TimeoutError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class GoogleLlm(BaseLlm):
     """Google Gemini LLM provider implementation."""
+
+    _TIMEOUT_ERRORS = (httpx.TimeoutException,)
+    _STATUS_ERRORS = (genai_errors.APIError,)
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("google", api_key, model_name)
@@ -26,33 +28,40 @@ class GoogleLlm(BaseLlm):
     def _create_client(self, api_key: str):
         return genai.Client(api_key=api_key)
 
-    async def _generate(self, request: LlmRequest) -> LlmResponse:
-        try:
-            response = await self.client.aio.models.generate_content(
-                model=self.model_name,
-                contents=self._convert_messages(request.messages),
-                config=self._build_config(request),
-            )
-        except genai_errors.APIError as e:
-            # google-genai exposes the HTTP status on `.code`.
-            raise self._error_for_status(getattr(e, "code", None), e) from e
-        except httpx.TimeoutException as e:
-            raise TimeoutError(str(e)) from e
+    def _status_code(self, exc: Exception) -> int | None:
+        # google-genai exposes the HTTP status on `.code` rather than `.status_code`.
+        return getattr(exc, "code", None)
 
-        # ``response.text`` is None when a thinking model spends its whole budget reasoning and emits no
+    async def _call(self, request: LlmRequest):
+        return await self._client.aio.models.generate_content(
+            model=self.model_name,
+            contents=self._convert_messages(request.messages),
+            config=self._payload(request),
+        )
+
+    async def _raw_stream(self, request: LlmRequest) -> AsyncIterator[str]:
+        stream = await self._client.aio.models.generate_content_stream(
+            model=self.model_name,
+            contents=self._convert_messages(request.messages),
+            config=self._payload(request),
+        )
+        async for chunk in stream:
+            if chunk.text:
+                yield chunk.text
+
+    def _to_response(self, raw, request: LlmRequest) -> LlmResponse:
+        # ``raw.text`` is None when a thinking model spends its whole budget reasoning and emits no
         # visible output — coalesce so the (str) contract and JSON parsing never see None.
-        text = response.text or ""
-
+        text = raw.text or ""
         structured = None
         if request.structured_output_schema is not None:
-            # response_mime_type=application/json guarantees response.text is JSON.
+            # response_mime_type=application/json guarantees raw.text is JSON.
             structured = self._parse_structured_text(text, request.structured_output_schema)
-
         return LlmResponse(
             content=text,
             model=self.model_name,
-            finish_reason=response.candidates[0].finish_reason.name if response.candidates else "unknown",
-            usage=self._usage(response.usage_metadata),
+            finish_reason=raw.candidates[0].finish_reason.name if raw.candidates else "unknown",
+            usage=self._usage(raw.usage_metadata),
             structured=structured,
         )
 
@@ -79,15 +88,21 @@ class GoogleLlm(BaseLlm):
             thinking_tokens=thinking,
         )
 
-    async def _stream(self, request: LlmRequest) -> AsyncIterator[str]:
-        stream = await self.client.aio.models.generate_content_stream(
-            model=self.model_name,
-            contents=self._convert_messages(request.messages),
-            config=self._build_config(request),
+    def _payload(self, request: LlmRequest) -> types.GenerateContentConfig:
+        base = self._base_kwargs(request)
+        config_kwargs = dict(
+            temperature=base["temperature"],
+            max_output_tokens=base["max_tokens"],
+            top_p=request.top_p,
+            top_k=request.top_k,
+            system_instruction=request.system_prompt,
         )
-        async for chunk in stream:
-            if chunk.text:
-                yield chunk.text
+        if request.structured_output_schema is not None:
+            # Gemini's native structured-output path: JSON mime type + schema.
+            # response_schema accepts a JSON-schema dict (OpenAPI subset).
+            config_kwargs["response_mime_type"] = "application/json"
+            config_kwargs["response_schema"] = request.structured_output_schema
+        return types.GenerateContentConfig(**config_kwargs)
 
     def _convert_messages(self, messages: List[LlmMessage]) -> List[Dict]:
         # System messages handled via system_instruction in config - exclude here.
@@ -110,22 +125,6 @@ class GoogleLlm(BaseLlm):
                 parts.append({"text": part.text})
         return parts
 
-    def _build_config(self, request: LlmRequest) -> types.GenerateContentConfig:
-        base = self._base_kwargs(request)
-        config_kwargs = dict(
-            temperature=base["temperature"],
-            max_output_tokens=base["max_tokens"],
-            top_p=request.top_p,
-            top_k=request.top_k,
-            system_instruction=request.system_prompt,
-        )
-        if request.structured_output_schema is not None:
-            # Gemini's native structured-output path: JSON mime type + schema.
-            # response_schema accepts a JSON-schema dict (OpenAPI subset).
-            config_kwargs["response_mime_type"] = "application/json"
-            config_kwargs["response_schema"] = request.structured_output_schema
-        return types.GenerateContentConfig(**config_kwargs)
-
     async def list_models(self) -> List[str]:
-        models = await self.client.aio.models.list()
+        models = await self._client.aio.models.list()
         return sorted([m.name.replace("models/", "") for m in models])

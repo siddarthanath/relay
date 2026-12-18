@@ -102,7 +102,7 @@ class TestOpenRouterInheritsOpenAIBehaviour:
 
     def test_structured_output_kwargs_inherited(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(structured_output_schema=SCHEMA))
+        kwargs = llm._payload(_request(structured_output_schema=SCHEMA))
         assert kwargs["response_format"]["type"] == "json_schema"
         assert kwargs["response_format"]["json_schema"]["schema"] == SCHEMA
 

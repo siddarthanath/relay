@@ -112,36 +112,33 @@ class TestSdkOpenAIBuildMessages:
         assert not any(m["role"] == "system" for m in msgs)
 
 
-class TestSdkOpenAIBuildKwargs:
+class TestSdkOpenAIPayload:
     def test_top_p_included_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(top_p=0.9))
+        kwargs = llm._payload(_request(top_p=0.9))
         assert kwargs["top_p"] == 0.9
 
     def test_top_p_absent_when_not_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request())
+        kwargs = llm._payload(_request())
         assert "top_p" not in kwargs
 
     def test_frequency_penalty_included_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(frequency_penalty=0.5))
+        kwargs = llm._payload(_request(frequency_penalty=0.5))
         assert kwargs["frequency_penalty"] == 0.5
 
     def test_presence_penalty_included_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(presence_penalty=0.3))
+        kwargs = llm._payload(_request(presence_penalty=0.3))
         assert kwargs["presence_penalty"] == 0.3
 
-    def test_stream_flag_default_false(self):
+    def test_payload_omits_stream_flag(self):
+        # Streaming is selected by the call site (_raw_stream passes stream=True
+        # explicitly), so the shared payload must not carry a stream key.
         llm = _llm()
-        kwargs = llm._build_kwargs(_request())
-        assert kwargs["stream"] is False
-
-    def test_stream_flag_set_to_true(self):
-        llm = _llm()
-        kwargs = llm._build_kwargs(_request(), stream=True)
-        assert kwargs["stream"] is True
+        kwargs = llm._payload(_request())
+        assert "stream" not in kwargs
 
 
 class TestSdkOpenAIGenerate:
@@ -194,13 +191,13 @@ def _status_error(status: int) -> openai.APIStatusError:
 class TestSdkOpenAIStructuredOutput:
     def test_kwargs_sets_json_schema_response_format(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(structured_output_schema=SCHEMA))
+        kwargs = llm._payload(_request(structured_output_schema=SCHEMA))
         assert kwargs["response_format"]["type"] == "json_schema"
         assert kwargs["response_format"]["json_schema"]["schema"] == SCHEMA
 
     def test_no_response_format_without_schema(self):
         llm = _llm()
-        assert "response_format" not in llm._build_kwargs(_request())
+        assert "response_format" not in llm._payload(_request())
 
     def test_structured_populated_and_validated(self):
         llm = _llm()

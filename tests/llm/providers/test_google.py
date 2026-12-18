@@ -92,30 +92,30 @@ class TestSdkGoogleConvertMessages:
         assert _llm()._convert_messages([]) == []
 
 
-class TestSdkGoogleBuildConfig:
+class TestSdkGooglePayload:
     def test_temperature_in_config(self):
         llm = _llm()
-        config = llm._build_config(_request(temperature=0.5))
+        config = llm._payload(_request(temperature=0.5))
         assert config.temperature == 0.5
 
     def test_top_p_in_config(self):
         llm = _llm()
-        config = llm._build_config(_request(top_p=0.9))
+        config = llm._payload(_request(top_p=0.9))
         assert config.top_p == 0.9
 
     def test_top_k_in_config(self):
         llm = _llm()
-        config = llm._build_config(_request(top_k=40))
+        config = llm._payload(_request(top_k=40))
         assert config.top_k == 40
 
     def test_system_prompt_included_when_set(self):
         llm = _llm()
-        config = llm._build_config(_request(system_prompt="Be concise."))
+        config = llm._payload(_request(system_prompt="Be concise."))
         assert config.system_instruction == "Be concise."
 
     def test_system_prompt_absent_when_not_set(self):
         llm = _llm()
-        config = llm._build_config(_request())
+        config = llm._payload(_request())
         assert config.system_instruction is None
 
 
@@ -181,13 +181,13 @@ SCHEMA = {
 class TestSdkGoogleStructuredOutput:
     def test_config_sets_json_mode_and_schema(self):
         llm = _llm()
-        config = llm._build_config(_request(structured_output_schema=SCHEMA))
+        config = llm._payload(_request(structured_output_schema=SCHEMA))
         assert config.response_mime_type == "application/json"
         assert config.response_schema is not None
 
     def test_config_no_json_mode_without_schema(self):
         llm = _llm()
-        config = llm._build_config(_request())
+        config = llm._payload(_request())
         assert config.response_mime_type is None
 
     def test_structured_populated_and_validated(self):
