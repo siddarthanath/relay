@@ -268,6 +268,16 @@ class TestSdkGoogleErrorMapping:
         with pytest.raises(TimeoutError):
             asyncio.run(llm._generate(_request()))
 
+    def test_connection_error_maps_to_provider_error(self):
+        # genai's APIError only covers received responses; a transport failure (host
+        # unreachable) is a raw httpx error and must still map to ProviderError.
+        llm = _llm()
+        llm._client.aio.models.generate_content = AsyncMock(
+            side_effect=httpx.ConnectError("name or service not known")
+        )
+        with pytest.raises(ProviderError):
+            asyncio.run(llm._generate(_request()))
+
 
 class TestSdkGoogleRetry:
     def test_retries_then_succeeds(self):

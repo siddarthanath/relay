@@ -21,6 +21,10 @@ class GoogleLlm(BaseLlm):
 
     _TIMEOUT_ERRORS = (httpx.TimeoutException,)
     _STATUS_ERRORS = (genai_errors.APIError,)
+    # genai's APIError only covers responses it received; a transport failure (host
+    # unreachable) surfaces as a raw httpx error. Timeout is a TransportError subclass but
+    # is matched first in _errors(), so the rest map to ProviderError like the other providers.
+    _CONNECTION_ERRORS = (httpx.TransportError,)
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("google", api_key, model_name)

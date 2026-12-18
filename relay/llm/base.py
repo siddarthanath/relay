@@ -5,7 +5,7 @@ import asyncio
 import json
 import random
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncIterator
 from contextlib import contextmanager
 from typing import Literal, overload, List, Dict
 
@@ -228,7 +228,7 @@ class BaseLlm(ABC):
         raise NotImplementedError("Subclasses must implement this method")
 
     @abstractmethod
-    async def _raw_stream(self, request: LlmRequest) -> AsyncGenerator[str, None]:
+    async def _raw_stream(self, request: LlmRequest) -> AsyncIterator[str]:
         """Yield text chunks from the provider's streaming call."""
         raise NotImplementedError("Subclasses must implement this method")
         yield  # makes this an async generator in the ABC, matching subclass contract
