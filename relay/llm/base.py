@@ -33,9 +33,9 @@ _MAX_ATTEMPTS = 3
 _BASE_DELAY = 0.5
 _MAX_DELAY = 8.0
 
-# Name used for the schema-carrying tool on providers that surface structured
-# output through forced tool-use (Anthropic).
-STRUCTURED_TOOL_NAME = "structured_output"
+# Canonical name for the structured-output artifact: the forced tool (Anthropic) and the
+# json_schema response format (OpenAI). One constant so the providers never drift apart.
+STRUCTURED_OUTPUT_NAME = "structured_output"
 
 
 class BaseLlm(ABC):

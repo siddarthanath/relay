@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 # Private Library
-from relay.llm.factory import LlmProviderFactory
+from relay.llm.factory import LlmProviderFactory, SUPPORTED_PROVIDERS
 from relay.llm.base import BaseLlm
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.providers.google import GoogleLlm
@@ -42,6 +42,11 @@ class TestLlmProviderFactory:
         with _patch(OpenRouterLlm):
             llm = LlmProviderFactory.create("openrouter", "fake-key")
         assert isinstance(llm, OpenRouterLlm)
+
+    def test_supported_providers_match_registry(self):
+        # SUPPORTED_PROVIDERS is derived from the type Literal; it must stay in sync
+        # with the classes the factory can actually build.
+        assert set(SUPPORTED_PROVIDERS) == set(LlmProviderFactory._PROVIDER_REGISTRY)
 
     def test_model_name_passed_through(self):
         with _patch(OpenAILlm):

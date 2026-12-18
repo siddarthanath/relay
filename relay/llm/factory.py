@@ -1,7 +1,7 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
-from typing import Literal, Dict
+from typing import Literal, Dict, get_args
 
 # Private Library
 from relay.llm.base import BaseLlm
@@ -13,6 +13,9 @@ from relay.llm.providers.openrouter import OpenRouterLlm
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 LlmModelProviderTypes = Literal["google", "openai", "anthropic", "openrouter"]
+
+# The providers Relay supports, derived from the Literal above so there is one source of truth.
+SUPPORTED_PROVIDERS: tuple[str, ...] = get_args(LlmModelProviderTypes)
 
 
 class LlmProviderFactory:

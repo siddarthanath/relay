@@ -128,6 +128,24 @@ class TestSdkAnthropicBuildKwargs:
         kwargs = llm._build_kwargs(_request(max_tokens=512))
         assert kwargs["max_tokens"] == 512
 
+    def test_top_p_included_when_set(self):
+        llm = _llm()
+        kwargs = llm._build_kwargs(_request(top_p=0.9))
+        assert kwargs["top_p"] == 0.9
+
+    def test_top_p_absent_when_not_set(self):
+        llm = _llm()
+        assert "top_p" not in llm._build_kwargs(_request())
+
+    def test_top_k_included_when_set(self):
+        llm = _llm()
+        kwargs = llm._build_kwargs(_request(top_k=40))
+        assert kwargs["top_k"] == 40
+
+    def test_top_k_absent_when_not_set(self):
+        llm = _llm()
+        assert "top_k" not in llm._build_kwargs(_request())
+
 
 class TestSdkAnthropicGenerate:
     def test_returns_llm_response(self):

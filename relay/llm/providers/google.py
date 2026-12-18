@@ -18,6 +18,7 @@ from relay.llm.errors import TimeoutError
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class GoogleLlm(BaseLlm):
+    """Google Gemini LLM provider implementation."""
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("google", api_key, model_name)

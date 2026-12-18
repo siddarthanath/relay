@@ -11,7 +11,7 @@ import anthropic
 from anthropic import AsyncAnthropic
 
 # Private Library
-from relay.llm.base import BaseLlm, STRUCTURED_TOOL_NAME
+from relay.llm.base import BaseLlm, STRUCTURED_OUTPUT_NAME
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 from relay.llm.errors import TimeoutError, ProviderError, BadRequestError
 
@@ -109,15 +109,19 @@ class AnthropicLlm(BaseLlm):
         }
         if request.system_prompt:
             kwargs["system"] = request.system_prompt
+        if request.top_p is not None:
+            kwargs["top_p"] = request.top_p
+        if request.top_k is not None:
+            kwargs["top_k"] = request.top_k
         if request.structured_output_schema is not None:
             # Anthropic has no JSON-schema response mode, so we force a single tool call
             # whose input_schema *is* the requested schema and read the tool input back.
             kwargs["tools"] = [{
-                "name": STRUCTURED_TOOL_NAME,
+                "name": STRUCTURED_OUTPUT_NAME,
                 "description": "Return the result strictly matching the provided JSON schema.",
                 "input_schema": request.structured_output_schema,
             }]
-            kwargs["tool_choice"] = {"type": "tool", "name": STRUCTURED_TOOL_NAME}
+            kwargs["tool_choice"] = {"type": "tool", "name": STRUCTURED_OUTPUT_NAME}
         return kwargs
 
     async def list_models(self) -> List[str]:

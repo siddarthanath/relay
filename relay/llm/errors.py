@@ -7,8 +7,8 @@
 # Private Library
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
-# Typed error hierarchy for Relay. These classes are declared here only; adapters are
-# wired to raise them in a subsequent change.
+# Typed, provider-agnostic error hierarchy for Relay. Every provider adapter maps its
+# SDK's exceptions onto these (see BaseLlm._error_for_status), so callers catch one set.
 
 
 class RelayError(Exception):

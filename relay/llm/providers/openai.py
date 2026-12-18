@@ -10,7 +10,7 @@ import openai
 from openai import AsyncOpenAI
 
 # Private Library
-from relay.llm.base import BaseLlm
+from relay.llm.base import BaseLlm, STRUCTURED_OUTPUT_NAME
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, ImagePart
 from relay.llm.errors import TimeoutError, ProviderError
 
@@ -18,8 +18,6 @@ from relay.llm.errors import TimeoutError, ProviderError
 
 class OpenAILlm(BaseLlm):
     """OpenAI LLM provider implementation."""
-
-    STRUCTURED_FORMAT_NAME = "structured_output"
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("openai", api_key, model_name)
@@ -110,7 +108,7 @@ class OpenAILlm(BaseLlm):
             kwargs["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": self.STRUCTURED_FORMAT_NAME,
+                    "name": STRUCTURED_OUTPUT_NAME,
                     "schema": request.structured_output_schema,
                 },
             }
