@@ -48,12 +48,21 @@ class OpenAILlm(BaseLlm):
             content=content,
             model=raw.model,
             finish_reason=raw.choices[0].finish_reason,
-            usage=Usage(
-                prompt_tokens=raw.usage.prompt_tokens,
-                completion_tokens=raw.usage.completion_tokens,
-                total_tokens=raw.usage.total_tokens,
-            ),
+            usage=self._usage(raw.usage),
             structured=structured,
+        )
+
+    @staticmethod
+    def _usage(um) -> Usage:
+        """Build typed usage from OpenAI's ``usage`` object.
+
+        ``thinking_tokens`` stays 0 here; reasoning-model reasoning-token accounting
+        (``completion_tokens_details.reasoning_tokens``) is wired in the v2 thinking work.
+        """
+        return Usage(
+            prompt_tokens=um.prompt_tokens,
+            completion_tokens=um.completion_tokens,
+            total_tokens=um.total_tokens,
         )
 
     def _payload(self, request: LlmRequest) -> Dict:

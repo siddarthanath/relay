@@ -51,12 +51,21 @@ class AnthropicLlm(BaseLlm):
             content=content,
             model=raw.model,
             finish_reason=raw.stop_reason,
-            usage=Usage(
-                prompt_tokens=raw.usage.input_tokens,
-                completion_tokens=raw.usage.output_tokens,
-                total_tokens=raw.usage.input_tokens + raw.usage.output_tokens,
-            ),
+            usage=self._usage(raw.usage),
             structured=structured,
+        )
+
+    @staticmethod
+    def _usage(um) -> Usage:
+        """Build typed usage from Anthropic's ``usage`` object.
+
+        Anthropic reports no total, so it is summed. ``thinking_tokens`` stays 0 here;
+        extended-thinking token accounting is wired in the v2 thinking work.
+        """
+        return Usage(
+            prompt_tokens=um.input_tokens,
+            completion_tokens=um.output_tokens,
+            total_tokens=um.input_tokens + um.output_tokens,
         )
 
     @staticmethod

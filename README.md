@@ -14,7 +14,6 @@ Providers are implemented on top of their official **SDKs**, wrapped behind a si
 
 ![alt text](docs/relay_st.gif)
 
----
 
 ## Install
 
@@ -30,7 +29,6 @@ pip install -e .
 pip install relay
 ```
 
----
 
 ## Architecture
 
@@ -41,7 +39,6 @@ pip install relay
 > The diagram above is a static SVG so it renders on GitHub. For a pannable / zoomable
 > version, open [`docs/architecture.html`](docs/architecture.html) in a browser.
 
----
 
 ## Usage
 
@@ -185,7 +182,6 @@ powerful = registry.get("google", ModelTier.powerful)    # hard tasks
 default = registry.get("anthropic")                       # → standard tier
 ```
 
----
 
 ## Interfaces
 
@@ -205,7 +201,6 @@ Both prompt for provider and API key at launch - nothing hardcoded, nothing stor
 
 > The CLI needs the `cli` extra (`pip install -e ".[cli]"`) and the Streamlit app needs the `ui` extra (`pip install -e ".[ui]"`). Both are included in `all`.
 
----
 
 ## Roadmap
 
