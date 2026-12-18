@@ -16,6 +16,20 @@ class Role(str, Enum):
     system = "system"
 
 
+class ModelTier(str, Enum):
+    """Capability tier for selecting a model by task difficulty rather than by name.
+
+    A tier is a level the caller maps to a concrete model per provider (see
+    ``LlmProviderRegistry(model_tiers=...)``), so an easy task can be routed to
+    ``light`` and a hard one to ``powerful`` without hardcoding model ids here.
+    ``standard`` is the default when a tier is not specified.
+    """
+
+    light = "light"
+    standard = "standard"
+    powerful = "powerful"
+
+
 class TextPart(BaseModel):
     """A plain-text part of a multimodal message."""
 

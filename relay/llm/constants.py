@@ -9,4 +9,4 @@
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 # The LLM providers relay supports (mirrors the LlmModelProviderTypes literal in factory.py).
-_PROVIDERS = ["anthropic", "google", "openai"]
+_PROVIDERS = ["anthropic", "google", "openai", "openrouter"]

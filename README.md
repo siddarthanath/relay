@@ -34,53 +34,12 @@ pip install relay
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    User(["User / App"])
+<p align="center">
+  <img src="docs/architecture.svg" alt="Relay architecture: User/App → Construction (Registry, Factory) → BaseLlm → Providers (Anthropic, OpenAI, Google, OpenRouter) → External LLM APIs" width="100%">
+</p>
 
-    subgraph Interfaces
-        CLI["CLI"]
-        ST["Streamlit App"]
-    end
-
-    subgraph Schemas
-        REQ["LlmRequest"]
-        RESP["LlmResponse"]
-    end
-
-    Factory["LlmProviderFactory"]
-
-    subgraph Base["BaseLlm"]
-        GEN["generate()"]
-        LIST["list_models()"]
-    end
-
-    subgraph Providers["Providers"]
-        P_A["AnthropicLlm"]
-        P_O["OpenAILlm"]
-        P_G["GoogleLlm"]
-    end
-
-    LLMs["External LLM APIs"]
-
-    User --> CLI
-    User --> ST
-    CLI --> Factory
-    ST --> Factory
-    User --> Factory
-    Factory --> Base
-    Base --> Providers
-    Providers --> P_A
-    Providers --> P_O
-    Providers --> P_G
-    P_A --> LLMs
-    P_O --> LLMs
-    P_G --> LLMs
-    LLMs --> Base
-    Base --> User
-    REQ -.-> GEN
-    GEN -.-> RESP
-```
+> The diagram above is a static SVG so it renders on GitHub. For a pannable / zoomable
+> version, open [`docs/architecture.html`](docs/architecture.html) in a browser.
 
 ---
 
@@ -181,6 +140,49 @@ llm = LlmProviderFactory.create(provider="anthropic",
                                 api_key="sk-ant-...", 
                                 model_name="claude-sonnet-4-20250514")
 response = await llm.generate(request)
+```
+
+### 6. One key, many models
+
+OpenRouter is an OpenAI-compatible gateway, so it works like any other provider — the
+model id is namespaced, and `OPENROUTER_API_KEY` is picked up by the registry:
+
+```python
+llm = LlmProviderFactory.create(provider="openrouter",
+                                api_key="sk-or-...",
+                                model_name="anthropic/claude-3.5-sonnet")
+response = await llm.generate(request)
+```
+
+### 7. Model tiers
+
+Map a capability tier (single axis, by difficulty) — `light`, `standard`, `powerful` — to 
+a concrete model **per provider** (model ids stay yours, so they never go stale), then 
+fetch by tier. Route an easy task to `light` and a hard one to `powerful` without touching 
+call sites. `standard` is the default when no tier is passed:
+
+```python
+from relay.llm import LlmProviderRegistry, ModelTier
+
+registry = LlmProviderRegistry(
+    env_file=".env",
+    model_tiers={
+        "anthropic": {
+            ModelTier.light:    "claude-haiku-4-5",
+            ModelTier.standard: "claude-sonnet-4-5",
+            ModelTier.powerful: "claude-opus-4-6",
+        },
+        "google": {
+            ModelTier.light:    "gemini-2.5-flash",
+            ModelTier.standard: "gemini-2.5-flash",
+            ModelTier.powerful: "gemini-2.5-pro",
+        },
+    },
+)
+
+light = registry.get("anthropic", ModelTier.light)       # easy tasks
+powerful = registry.get("google", ModelTier.powerful)    # hard tasks
+default = registry.get("anthropic")                       # → standard tier
 ```
 
 ---
