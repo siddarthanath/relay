@@ -169,8 +169,12 @@ class TestLlmProviderRegistry:
 
 
 _TIERS = {
-    "anthropic": {ModelTier.cheap: "claude-haiku-4-5", ModelTier.premium: "claude-opus-4-6"},
-    "google": {ModelTier.cheap: "gemini-2.5-flash", ModelTier.premium: "gemini-2.5-pro"},
+    "anthropic": {
+        ModelTier.light: "claude-haiku-4-5",
+        ModelTier.standard: "claude-sonnet-4-5",
+        ModelTier.powerful: "claude-opus-4-6",
+    },
+    "google": {ModelTier.light: "gemini-2.5-flash", ModelTier.powerful: "gemini-2.5-pro"},
     "openrouter": {"standard": "openai/gpt-4o-mini"},
 }
 
@@ -178,35 +182,39 @@ _TIERS = {
 class TestLlmProviderRegistryTiers:
     def test_tier_resolves_to_tier_model(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
-        assert registry.get("anthropic", ModelTier.cheap).model_name == "claude-haiku-4-5"
-        assert registry.get("anthropic", ModelTier.premium).model_name == "claude-opus-4-6"
+        assert registry.get("anthropic", ModelTier.light).model_name == "claude-haiku-4-5"
+        assert registry.get("anthropic", ModelTier.powerful).model_name == "claude-opus-4-6"
 
     def test_tier_accepts_plain_string(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
-        assert registry.get("anthropic", "cheap").model_name == "claude-haiku-4-5"
+        assert registry.get("anthropic", "light").model_name == "claude-haiku-4-5"
 
     def test_tier_works_across_providers(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
-        assert registry.get("google", ModelTier.premium).model_name == "gemini-2.5-pro"
+        assert registry.get("google", ModelTier.powerful).model_name == "gemini-2.5-pro"
         assert registry.get("openrouter", "standard").model_name == "openai/gpt-4o-mini"
 
     def test_tier_returns_correct_provider_type(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
-        assert isinstance(registry.get("google", ModelTier.cheap), GoogleLlm)
+        assert isinstance(registry.get("google", ModelTier.light), GoogleLlm)
 
-    def test_base_get_unaffected_by_tiers(self, monkeypatch):
+    def test_no_tier_defaults_to_standard(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        # anthropic configures a "standard" tier, so no-tier get() resolves to it.
+        assert registry.get("anthropic").model_name == "claude-sonnet-4-5"
+
+    def test_no_tier_falls_back_to_base_without_standard(self, monkeypatch):
         registry = _registry_with_all_keys(
             monkeypatch,
-            model_names={"anthropic": "claude-default"},
-            model_tiers=_TIERS,
+            model_names={"google": "gemini-default"},
+            model_tiers=_TIERS,  # google has light/powerful but no standard
         )
-        # No tier → the default model_names entry, not a tier model.
-        assert registry.get("anthropic").model_name == "claude-default"
+        assert registry.get("google").model_name == "gemini-default"
 
     def test_unconfigured_tier_raises_key_error(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
         with pytest.raises(KeyError):
-            registry.get("openrouter", ModelTier.premium)  # only "standard" configured
+            registry.get("openrouter", ModelTier.powerful)  # only "standard" configured
 
     def test_tier_without_provider_key_raises(self, monkeypatch):
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -219,11 +227,11 @@ class TestLlmProviderRegistryTiers:
                 stack.enter_context(p)
             registry = LlmProviderRegistry(model_tiers=_TIERS)
         with pytest.raises(KeyError):
-            registry.get("anthropic", ModelTier.cheap)
+            registry.get("anthropic", ModelTier.light)
 
     def test_tiers_for_lists_configured_tiers(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
-        assert sorted(registry.tiers_for("anthropic")) == ["cheap", "premium"]
+        assert sorted(registry.tiers_for("anthropic")) == ["light", "powerful", "standard"]
 
     def test_tiers_for_empty_when_none_configured(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch)

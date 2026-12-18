@@ -198,11 +198,12 @@ llm = LlmProviderFactory.create(provider="openrouter",
 response = await llm.generate(request)
 ```
 
-### 7. Model tiers (select by capability)
+### 7. Model tiers (select by task difficulty)
 
-Map a capability tier to a concrete model **per provider** (model ids stay yours, so
-they never go stale), then fetch by tier — route an easy question to `cheap` and a hard
-one to `premium` without touching call sites:
+Map a capability tier — `light`, `standard`, `powerful` — to a concrete model **per
+provider** (model ids stay yours, so they never go stale), then fetch by tier. Route an
+easy task to `light` and a hard one to `powerful` without touching call sites.
+`standard` is the default when no tier is passed:
 
 ```python
 from relay.llm import LlmProviderRegistry, ModelTier
@@ -210,13 +211,22 @@ from relay.llm import LlmProviderRegistry, ModelTier
 registry = LlmProviderRegistry(
     env_file=".env",
     model_tiers={
-        "anthropic": {ModelTier.cheap: "claude-haiku-4-5", ModelTier.premium: "claude-opus-4-6"},
-        "google":    {ModelTier.cheap: "gemini-2.5-flash", ModelTier.premium: "gemini-2.5-pro"},
+        "anthropic": {
+            ModelTier.light:    "claude-haiku-4-5",
+            ModelTier.standard: "claude-sonnet-4-5",
+            ModelTier.powerful: "claude-opus-4-6",
+        },
+        "google": {
+            ModelTier.light:    "gemini-2.5-flash",
+            ModelTier.standard: "gemini-2.5-flash",
+            ModelTier.powerful: "gemini-2.5-pro",
+        },
     },
 )
 
-cheap = registry.get("anthropic", ModelTier.cheap)      # easy questions
-premium = registry.get("google", ModelTier.premium)     # hard questions
+light = registry.get("anthropic", ModelTier.light)       # easy tasks
+powerful = registry.get("google", ModelTier.powerful)    # hard tasks
+default = registry.get("anthropic")                       # → standard tier
 ```
 
 ---

@@ -74,9 +74,11 @@ class LlmProviderRegistry:
 
         Args:
             provider: One of "anthropic", "openai", "google", "openrouter".
-            tier: Optional capability tier (ModelTier or its string value). When given,
-                  returns the instance bound to that provider's tier model instead of the
-                  provider's default; the tier must have been supplied via model_tiers.
+            tier: Optional capability tier (ModelTier or its string value), chosen by task
+                  difficulty. When given, returns the instance bound to that provider's tier
+                  model; the tier must have been supplied via model_tiers. When omitted, the
+                  provider's "standard" tier is used if one is configured, otherwise the
+                  provider's default (model_names) instance.
 
         Returns:
             Ready-to-use BaseLlm instance.
@@ -85,23 +87,28 @@ class LlmProviderRegistry:
             KeyError: If no instance is registered for this provider (missing API key or
                       unsupported provider), or the requested tier was not configured.
         """
-        if tier is not None:
-            key = (provider, _tier_value(tier))
-            if key not in self._tier_instances:
-                available = self.tiers_for(provider) or ["none — configure model_tiers"]
+        # No tier → default to the "standard" tier when this provider has one, else the
+        # provider's default (model_names) instance.
+        if tier is None:
+            standard_key = (provider, ModelTier.standard.value)
+            if standard_key in self._tier_instances:
+                return self._tier_instances[standard_key]
+            if provider not in self._instances:
+                available = list(self._instances) or ["none — check your API keys"]
                 raise KeyError(
-                    f"No '{_tier_value(tier)}' tier for provider='{provider}'. "
-                    f"Available tiers: {available}"
+                    f"No registered instance for provider='{provider}'. "
+                    f"Available: {available}"
                 )
-            return self._tier_instances[key]
+            return self._instances[provider]
 
-        if provider not in self._instances:
-            available = list(self._instances) or ["none — check your API keys"]
+        key = (provider, _tier_value(tier))
+        if key not in self._tier_instances:
+            available = self.tiers_for(provider) or ["none — configure model_tiers"]
             raise KeyError(
-                f"No registered instance for provider='{provider}'. "
-                f"Available: {available}"
+                f"No '{_tier_value(tier)}' tier for provider='{provider}'. "
+                f"Available tiers: {available}"
             )
-        return self._instances[provider]
+        return self._tier_instances[key]
 
     @property
     def available(self) -> List[str]:

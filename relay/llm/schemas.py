@@ -17,16 +17,17 @@ class Role(str, Enum):
 
 
 class ModelTier(str, Enum):
-    """Capability tier for selecting a model by cost/quality rather than by name.
+    """Capability tier for selecting a model by task difficulty rather than by name.
 
     A tier is a level the caller maps to a concrete model per provider (see
-    ``LlmProviderRegistry(model_tiers=...)``), so an easy question can be routed to
-    ``cheap`` and a hard one to ``premium`` without hardcoding model ids here.
+    ``LlmProviderRegistry(model_tiers=...)``), so an easy task can be routed to
+    ``light`` and a hard one to ``powerful`` without hardcoding model ids here.
+    ``standard`` is the default when a tier is not specified.
     """
 
-    cheap = "cheap"
+    light = "light"
     standard = "standard"
-    premium = "premium"
+    powerful = "powerful"
 
 
 class TextPart(BaseModel):
