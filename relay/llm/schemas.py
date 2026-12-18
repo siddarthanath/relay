@@ -16,6 +16,19 @@ class Role(str, Enum):
     system = "system"
 
 
+class ModelTier(str, Enum):
+    """Capability tier for selecting a model by cost/quality rather than by name.
+
+    A tier is a level the caller maps to a concrete model per provider (see
+    ``LlmProviderRegistry(model_tiers=...)``), so an easy question can be routed to
+    ``cheap`` and a hard one to ``premium`` without hardcoding model ids here.
+    """
+
+    cheap = "cheap"
+    standard = "standard"
+    premium = "premium"
+
+
 class TextPart(BaseModel):
     """A plain-text part of a multimodal message."""
 

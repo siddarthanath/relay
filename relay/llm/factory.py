@@ -8,10 +8,11 @@ from relay.llm.base import BaseLlm
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.providers.google import GoogleLlm
 from relay.llm.providers.openai import OpenAILlm
+from relay.llm.providers.openrouter import OpenRouterLlm
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
-LlmModelProviderTypes = Literal["google", "openai", "anthropic"]
+LlmModelProviderTypes = Literal["google", "openai", "anthropic", "openrouter"]
 
 
 class LlmProviderFactory:
@@ -21,6 +22,7 @@ class LlmProviderFactory:
         "anthropic": AnthropicLlm,
         "google": GoogleLlm,
         "openai": OpenAILlm,
+        "openrouter": OpenRouterLlm,
     }
 
     @classmethod
@@ -33,7 +35,7 @@ class LlmProviderFactory:
         """Create an LLM provider instance.
 
         Args:
-            provider:   Model provider ("google", "openai", "anthropic")
+            provider:   Model provider ("google", "openai", "anthropic", "openrouter")
             api_key:    API key for the provider
             model_name: Model name override; pass None to call list_models() first
 

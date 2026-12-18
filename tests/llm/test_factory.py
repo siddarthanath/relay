@@ -12,6 +12,7 @@ from relay.llm.base import BaseLlm
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.providers.google import GoogleLlm
 from relay.llm.providers.openai import OpenAILlm
+from relay.llm.providers.openrouter import OpenRouterLlm
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -36,6 +37,11 @@ class TestLlmProviderFactory:
         with _patch(OpenAILlm):
             llm = LlmProviderFactory.create("openai", "fake-key")
         assert isinstance(llm, OpenAILlm)
+
+    def test_create_openrouter(self):
+        with _patch(OpenRouterLlm):
+            llm = LlmProviderFactory.create("openrouter", "fake-key")
+        assert isinstance(llm, OpenRouterLlm)
 
     def test_model_name_passed_through(self):
         with _patch(OpenAILlm):

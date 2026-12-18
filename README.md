@@ -59,6 +59,7 @@ flowchart TD
         P_A["AnthropicLlm"]
         P_O["OpenAILlm"]
         P_G["GoogleLlm"]
+        P_OR["OpenRouterLlm"]
     end
 
     LLMs["External LLM APIs"]
@@ -73,9 +74,11 @@ flowchart TD
     Providers --> P_A
     Providers --> P_O
     Providers --> P_G
+    Providers --> P_OR
     P_A --> LLMs
     P_O --> LLMs
     P_G --> LLMs
+    P_OR --> LLMs
     LLMs --> Base
     Base --> User
     REQ -.-> GEN
@@ -181,6 +184,39 @@ llm = LlmProviderFactory.create(provider="anthropic",
                                 api_key="sk-ant-...", 
                                 model_name="claude-sonnet-4-20250514")
 response = await llm.generate(request)
+```
+
+### 6. OpenRouter (one key, many models)
+
+OpenRouter is an OpenAI-compatible gateway, so it works like any other provider — the
+model id is namespaced, and `OPENROUTER_API_KEY` is picked up by the registry:
+
+```python
+llm = LlmProviderFactory.create(provider="openrouter",
+                                api_key="sk-or-...",
+                                model_name="anthropic/claude-3.5-sonnet")
+response = await llm.generate(request)
+```
+
+### 7. Model tiers (select by capability)
+
+Map a capability tier to a concrete model **per provider** (model ids stay yours, so
+they never go stale), then fetch by tier — route an easy question to `cheap` and a hard
+one to `premium` without touching call sites:
+
+```python
+from relay.llm import LlmProviderRegistry, ModelTier
+
+registry = LlmProviderRegistry(
+    env_file=".env",
+    model_tiers={
+        "anthropic": {ModelTier.cheap: "claude-haiku-4-5", ModelTier.premium: "claude-opus-4-6"},
+        "google":    {ModelTier.cheap: "gemini-2.5-flash", ModelTier.premium: "gemini-2.5-pro"},
+    },
+)
+
+cheap = registry.get("anthropic", ModelTier.cheap)      # easy questions
+premium = registry.get("google", ModelTier.premium)     # hard questions
 ```
 
 ---

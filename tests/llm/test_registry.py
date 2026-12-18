@@ -9,9 +9,11 @@ import pytest
 
 # Private Library
 from relay.llm.registry import LlmProviderRegistry
+from relay.llm.schemas import ModelTier
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.providers.google import GoogleLlm
 from relay.llm.providers.openai import OpenAILlm
+from relay.llm.providers.openrouter import OpenRouterLlm
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -21,6 +23,7 @@ _ALL_CLASSES = [
     AnthropicLlm,
     GoogleLlm,
     OpenAILlm,
+    OpenRouterLlm,
 ]
 
 
@@ -32,6 +35,7 @@ def _registry_with_all_keys(monkeypatch, **kwargs) -> LlmProviderRegistry:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-fake")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-fake")
     monkeypatch.setenv("GOOGLE_API_KEY", "goog-fake")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-fake")
     with ExitStack() as stack:
         for p in _patch_all_clients():
             stack.enter_context(p)
@@ -44,6 +48,7 @@ class TestLlmProviderRegistry:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
         monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         registry = LlmProviderRegistry()
         assert registry.available == []
 
@@ -52,6 +57,7 @@ class TestLlmProviderRegistry:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
         monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         registry = LlmProviderRegistry()
         with pytest.raises(KeyError):
             registry.get("anthropic")
@@ -73,6 +79,18 @@ class TestLlmProviderRegistry:
     def test_get_openai(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch)
         assert isinstance(registry.get("openai"), OpenAILlm)
+
+    def test_openrouter_key_registers(self, monkeypatch):
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-fake")
+        with ExitStack() as stack:
+            for p in _patch_all_clients():
+                stack.enter_context(p)
+            registry = LlmProviderRegistry()
+        assert isinstance(registry.get("openrouter"), OpenRouterLlm)
 
     def test_get_missing_provider_raises_key_error(self, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-fake")
@@ -147,4 +165,66 @@ class TestLlmProviderRegistry:
         registry = _registry_with_all_keys(monkeypatch)
         for entry in registry.available:
             assert isinstance(entry, str)
-            assert entry in ("anthropic", "openai", "google")
+            assert entry in ("anthropic", "openai", "google", "openrouter")
+
+
+_TIERS = {
+    "anthropic": {ModelTier.cheap: "claude-haiku-4-5", ModelTier.premium: "claude-opus-4-6"},
+    "google": {ModelTier.cheap: "gemini-2.5-flash", ModelTier.premium: "gemini-2.5-pro"},
+    "openrouter": {"standard": "openai/gpt-4o-mini"},
+}
+
+
+class TestLlmProviderRegistryTiers:
+    def test_tier_resolves_to_tier_model(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        assert registry.get("anthropic", ModelTier.cheap).model_name == "claude-haiku-4-5"
+        assert registry.get("anthropic", ModelTier.premium).model_name == "claude-opus-4-6"
+
+    def test_tier_accepts_plain_string(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        assert registry.get("anthropic", "cheap").model_name == "claude-haiku-4-5"
+
+    def test_tier_works_across_providers(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        assert registry.get("google", ModelTier.premium).model_name == "gemini-2.5-pro"
+        assert registry.get("openrouter", "standard").model_name == "openai/gpt-4o-mini"
+
+    def test_tier_returns_correct_provider_type(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        assert isinstance(registry.get("google", ModelTier.cheap), GoogleLlm)
+
+    def test_base_get_unaffected_by_tiers(self, monkeypatch):
+        registry = _registry_with_all_keys(
+            monkeypatch,
+            model_names={"anthropic": "claude-default"},
+            model_tiers=_TIERS,
+        )
+        # No tier → the default model_names entry, not a tier model.
+        assert registry.get("anthropic").model_name == "claude-default"
+
+    def test_unconfigured_tier_raises_key_error(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        with pytest.raises(KeyError):
+            registry.get("openrouter", ModelTier.premium)  # only "standard" configured
+
+    def test_tier_without_provider_key_raises(self, monkeypatch):
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+        with ExitStack() as stack:
+            for p in _patch_all_clients():
+                stack.enter_context(p)
+            registry = LlmProviderRegistry(model_tiers=_TIERS)
+        with pytest.raises(KeyError):
+            registry.get("anthropic", ModelTier.cheap)
+
+    def test_tiers_for_lists_configured_tiers(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch, model_tiers=_TIERS)
+        assert sorted(registry.tiers_for("anthropic")) == ["cheap", "premium"]
+
+    def test_tiers_for_empty_when_none_configured(self, monkeypatch):
+        registry = _registry_with_all_keys(monkeypatch)
+        assert registry.tiers_for("anthropic") == []

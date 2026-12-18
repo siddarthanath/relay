@@ -1,0 +1,43 @@
+# ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
+
+# Standard Library
+
+# Third Party Library
+from openai import AsyncOpenAI
+
+# Private Library
+from relay.llm.base import BaseLlm
+from relay.llm.providers.openai import OpenAILlm
+
+# ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
+
+class OpenRouterLlm(OpenAILlm):
+    """OpenRouter LLM provider implementation.
+
+    OpenRouter exposes an OpenAI-compatible Chat Completions API that fronts many
+    models (Anthropic, Google, OpenAI, DeepSeek, Llama, …) behind a single key, so
+    callers can route an easy question to a cheap model and a hard one to a premium
+    model without a new integration. Only the client's ``base_url`` and the provider
+    identity differ from OpenAI; message conversion, structured output, streaming,
+    retries and error mapping are all inherited.
+
+    ``model_name`` takes an OpenRouter-namespaced id, e.g. ``"openai/gpt-4o-mini"``,
+    ``"anthropic/claude-3.5-sonnet"`` or ``"google/gemini-flash-1.5"``.
+    """
+
+    DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+
+    def __init__(
+        self,
+        api_key: str,
+        model_name: str | None = None,
+        base_url: str | None = None,
+    ) -> None:
+        # Stored before BaseLlm.__init__ runs, since it triggers _create_client below.
+        self._base_url = base_url or self.DEFAULT_BASE_URL
+        # Skip OpenAILlm.__init__ (which hardcodes the "openai" provider name) and set
+        # our own provider identity directly.
+        BaseLlm.__init__(self, "openrouter", api_key, model_name)
+
+    def _create_client(self, api_key: str):
+        return AsyncOpenAI(api_key=api_key, base_url=self._base_url)

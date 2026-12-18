@@ -1,4 +1,4 @@
-from relay.llm.providers import AnthropicLlm, GoogleLlm, OpenAILlm
+from relay.llm.providers import AnthropicLlm, GoogleLlm, OpenAILlm, OpenRouterLlm
 from relay.llm.base import BaseLlm
 from relay.llm.factory import LlmProviderFactory, LlmModelProviderTypes
 from relay.llm.registry import LlmProviderRegistry
@@ -8,6 +8,7 @@ from relay.llm.schemas import (
     LlmResponse,
     Usage,
     Role,
+    ModelTier,
     ContentPart,
     TextPart,
     ImagePart,
@@ -28,6 +29,7 @@ __all__ = [
     "LlmResponse",
     "Usage",
     "Role",
+    "ModelTier",
     "ContentPart",
     "TextPart",
     "ImagePart",
@@ -38,6 +40,7 @@ __all__ = [
     "AnthropicLlm",
     "GoogleLlm",
     "OpenAILlm",
+    "OpenRouterLlm",
     "RelayError",
     "AuthError",
     "RateLimitError",
