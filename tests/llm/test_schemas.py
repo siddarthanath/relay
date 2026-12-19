@@ -48,33 +48,16 @@ class TestRole:
         assert Role.assistant == "assistant"
         assert Role.system == "system"
 
-    def test_user_value(self):
-        assert Role.user.value == "user"
-
-    def test_assistant_value(self):
-        assert Role.assistant.value == "assistant"
-
-    def test_system_value(self):
-        assert Role.system.value == "system"
-
     def test_invalid_role_raises(self):
         with pytest.raises(ValidationError):
             _message(role="unknown")
 
 
 class TestLlmMessage:
-    def test_valid_user_message(self):
+    def test_valid_message(self):
         m = _message(role=Role.user, content="Hi")
         assert m.role == Role.user
         assert m.content == "Hi"
-
-    def test_valid_assistant_message(self):
-        m = _message(role=Role.assistant, content="Hello back")
-        assert m.role == Role.assistant
-
-    def test_valid_system_message(self):
-        m = _message(role=Role.system, content="You are helpful.")
-        assert m.role == Role.system
 
     def test_role_coercion_from_string(self):
         m = LlmMessage(role="user", content="Hi")
@@ -235,16 +218,6 @@ class TestLlmResponse:
         assert r.content == "A response."
         assert r.model == "claude-opus-4-6"
         assert r.finish_reason == "stop"
-
-    def test_usage_is_typed(self):
-        r = _response()
-        assert isinstance(r.usage, Usage)
-
-    def test_usage_values(self):
-        r = _response()
-        assert r.usage.prompt_tokens == 10
-        assert r.usage.completion_tokens == 5
-        assert r.usage.total_tokens == 15
 
     def test_structured_defaults_none(self):
         assert _response().structured is None

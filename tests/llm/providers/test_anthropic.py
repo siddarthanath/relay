@@ -53,14 +53,6 @@ class TestAnthropicLlmInit:
         llm = _llm()
         assert llm.model_provider == "anthropic"
 
-    def test_model_name_set(self):
-        llm = _llm("claude-opus-4-6")
-        assert llm.model_name == "claude-opus-4-6"
-
-    def test_model_name_none(self):
-        llm = _llm(model_name=None)
-        assert llm.model_name is None
-
 
 class TestSdkAnthropicConvertMessages:
     def test_user_message_included(self):
@@ -149,28 +141,15 @@ class TestSdkAnthropicPayload:
 
 
 class TestSdkAnthropicGenerate:
-    def test_returns_llm_response(self):
+    def test_maps_response_fields(self):
         llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response())
+        llm._client.messages.create = AsyncMock(
+            return_value=_mock_generate_response(content="Answer", model="claude-opus-4-6", stop_reason="end_turn")
+        )
         response = asyncio.run(llm._generate(_request()))
         assert isinstance(response, LlmResponse)
-
-    def test_content_mapped(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response(content="Answer"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.content == "Answer"
-
-    def test_model_mapped(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response(model="claude-opus-4-6"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.model == "claude-opus-4-6"
-
-    def test_finish_reason_mapped(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response(stop_reason="end_turn"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.finish_reason == "end_turn"
 
     def test_usage_mapped(self):
@@ -264,11 +243,6 @@ class TestSdkAnthropicImageConversion:
         blocks = llm._convert_messages([msg])[0]["content"]
         assert blocks[0] == {"type": "text", "text": "look"}
         assert blocks[1]["type"] == "image"
-
-    def test_str_content_unchanged(self):
-        llm = _llm()
-        result = llm._convert_messages([LlmMessage(role=Role.user, content="Hello")])
-        assert result == [{"role": "user", "content": "Hello"}]
 
 
 class TestSdkAnthropicErrorMapping:

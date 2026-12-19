@@ -1,6 +1,7 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
+import os
 from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
@@ -158,7 +159,8 @@ class TestLlmProviderRegistry:
             for p in _patch_all_clients():
                 stack.enter_context(p)
             registry = LlmProviderRegistry(env_file=env_file)
-        # Instance should exist (from shell key), and model_provider is set correctly
+        # setdefault semantics: the pre-existing shell value must win over the file value.
+        assert os.environ["ANTHROPIC_API_KEY"] == "sk-from-shell"
         assert "anthropic" in registry.available
 
     def test_available_returns_list_of_provider_names(self, monkeypatch):

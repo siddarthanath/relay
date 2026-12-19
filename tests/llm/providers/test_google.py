@@ -2,6 +2,7 @@
 
 # Standard Library
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Third Party Library
@@ -52,12 +53,6 @@ class TestGoogleLlmInit:
     def test_model_provider_set(self):
         assert _llm().model_provider == "google"
 
-    def test_model_name_set(self):
-        assert _llm("gemini-2.0-flash").model_name == "gemini-2.0-flash"
-
-    def test_model_name_none(self):
-        assert _llm(model_name=None).model_name is None
-
 
 class TestSdkGoogleConvertMessages:
     def test_user_message_converted(self):
@@ -81,12 +76,6 @@ class TestSdkGoogleConvertMessages:
         result = llm._convert_messages(msgs)
         assert len(result) == 1
         assert result[0]["role"] == "user"
-
-    def test_content_wrapped_in_parts(self):
-        llm = _llm()
-        msgs = [LlmMessage(role=Role.user, content="Test")]
-        result = llm._convert_messages(msgs)
-        assert result[0]["parts"] == [{"text": "Test"}]
 
     def test_empty_messages(self):
         assert _llm()._convert_messages([]) == []
@@ -120,28 +109,16 @@ class TestSdkGooglePayload:
 
 
 class TestSdkGoogleGenerate:
-    def test_returns_llm_response(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(return_value=_mock_generate_response())
+    def test_maps_response_fields(self):
+        # Google uses self.model_name for response.model (not a field off the raw response).
+        llm = _llm("gemini-2.0-flash")
+        llm._client.aio.models.generate_content = AsyncMock(
+            return_value=_mock_generate_response(text="Answer", finish_reason_name="STOP")
+        )
         response = asyncio.run(llm._generate(_request()))
         assert isinstance(response, LlmResponse)
-
-    def test_content_mapped(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(return_value=_mock_generate_response(text="Answer"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.content == "Answer"
-
-    def test_finish_reason_mapped(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(return_value=_mock_generate_response(finish_reason_name="STOP"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.finish_reason == "STOP"
-
-    def test_model_is_model_name(self):
-        llm = _llm("gemini-2.0-flash")
-        llm._client.aio.models.generate_content = AsyncMock(return_value=_mock_generate_response())
-        response = asyncio.run(llm._generate(_request()))
         assert response.model == "gemini-2.0-flash"
 
     def test_usage_mapped(self):
@@ -231,11 +208,6 @@ class TestSdkGoogleImageConversion:
             "parts": [{"inline_data": {"mime_type": "image/png", "data": "YWJj"}}],
         }]
 
-    def test_str_content_unchanged(self):
-        llm = _llm()
-        result = llm._convert_messages([LlmMessage(role=Role.user, content="Hello")])
-        assert result == [{"role": "user", "parts": [{"text": "Hello"}]}]
-
 
 class TestSdkGoogleErrorMapping:
     def test_429_maps_to_rate_limit(self):
@@ -321,23 +293,11 @@ class TestSdkGoogleListModels:
         llm._client.aio.models.list = AsyncMock(return_value=[m1, m2])
 
         models = asyncio.run(llm.list_models())
+        # Also asserts the "models/" prefix is stripped.
         assert models == sorted(["gemini-2.0-flash", "gemini-1.5-pro"])
-
-    def test_strips_models_prefix(self):
-        llm = _llm()
-        m = MagicMock()
-        m.name = "models/gemini-2.0-flash"
-        llm._client.aio.models.list = AsyncMock(return_value=[m])
-
-        models = asyncio.run(llm.list_models())
-        assert models == ["gemini-2.0-flash"]
 
 
 # Regression: usage parsing must survive thinking models (None counts) and split thinking out.
-from types import SimpleNamespace
-from relay.llm.providers.google import GoogleLlm as _G
-
-
 class TestUsageParsing:
     def test_thinking_model_none_candidates_is_coalesced_and_split(self):
         # A thinking model that emitted no visible text: candidates=None, thoughts=50, total=None.
@@ -345,7 +305,7 @@ class TestUsageParsing:
             prompt_token_count=10, candidates_token_count=None,
             thoughts_token_count=50, total_token_count=None,
         )
-        u = _G._usage(um)
+        u = GoogleLlm._usage(um)
         assert u.prompt_tokens == 10
         assert u.completion_tokens == 0        # visible output only
         assert u.thinking_tokens == 50         # split out, not folded into completion
@@ -355,9 +315,9 @@ class TestUsageParsing:
         um = SimpleNamespace(
             prompt_token_count=8, candidates_token_count=4, total_token_count=12,
         )  # no thoughts_token_count attribute at all
-        u = _G._usage(um)
+        u = GoogleLlm._usage(um)
         assert (u.prompt_tokens, u.completion_tokens, u.thinking_tokens, u.total_tokens) == (8, 4, 0, 12)
 
     def test_missing_usage_metadata_is_all_zero(self):
-        u = _G._usage(None)
+        u = GoogleLlm._usage(None)
         assert (u.prompt_tokens, u.completion_tokens, u.thinking_tokens, u.total_tokens) == (0, 0, 0, 0)
