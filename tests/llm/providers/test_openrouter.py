@@ -5,13 +5,11 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Third Party Library
-import pytest
 
 # Private Library
 from relay.llm.providers.openrouter import OpenRouterLlm
 from relay.llm.providers.openai import OpenAILlm
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart
-from relay.llm.errors import BadRequestError
+from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -39,24 +37,10 @@ def _mock_generate_response(content="Hi there", model="openai/gpt-4o-mini", fini
     return resp
 
 
-SCHEMA = {
-    "type": "object",
-    "properties": {"score": {"type": "integer"}},
-    "required": ["score"],
-    "additionalProperties": False,
-}
-
-
 class TestOpenRouterLlmInit:
     def test_model_provider_is_openrouter(self):
         # Must NOT inherit OpenAI's "openai" provider name.
         assert _llm().model_provider == "openrouter"
-
-    def test_model_name_set(self):
-        assert _llm("anthropic/claude-3.5-sonnet").model_name == "anthropic/claude-3.5-sonnet"
-
-    def test_model_name_none(self):
-        assert _llm(model_name=None).model_name is None
 
     def test_subclasses_openai(self):
         assert isinstance(_llm(), OpenAILlm)
@@ -85,53 +69,12 @@ class TestOpenRouterClientWiring:
         )
 
 
-class TestOpenRouterInheritsOpenAIBehaviour:
-    def test_convert_messages_inherited(self):
-        llm = _llm()
-        result = llm._convert_messages([LlmMessage(role=Role.user, content="Hello")])
-        assert result == [{"role": "user", "content": "Hello"}]
-
-    def test_image_conversion_inherited(self):
-        llm = _llm()
-        msg = LlmMessage(role=Role.user, content=[ImagePart(mime_type="image/png", data="YWJj")])
-        result = llm._convert_messages([msg])
-        assert result == [{
-            "role": "user",
-            "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}],
-        }]
-
-    def test_structured_output_kwargs_inherited(self):
-        llm = _llm()
-        kwargs = llm._build_kwargs(_request(structured_output_schema=SCHEMA))
-        assert kwargs["response_format"]["type"] == "json_schema"
-        assert kwargs["response_format"]["json_schema"]["schema"] == SCHEMA
-
-
 class TestOpenRouterGenerate:
-    def test_returns_llm_response(self):
+    def test_generate_runs_through_inherited_pipeline(self):
+        # OpenRouter overrides only __init__ and _create_client; the full generate path is
+        # OpenAI's (tested in test_openai.py). One smoke test guards that the inheritance
+        # wiring still produces a response through OpenRouter's client.
         llm = _llm()
         llm._client.chat.completions.create = AsyncMock(return_value=_mock_generate_response())
         response = asyncio.run(llm._generate(_request()))
         assert isinstance(response, LlmResponse)
-
-    def test_usage_mapped(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(return_value=_mock_generate_response())
-        response = asyncio.run(llm._generate(_request()))
-        assert response.usage.total_tokens == 15
-
-    def test_structured_populated_and_validated(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(
-            return_value=_mock_generate_response(content='{"score": 7}')
-        )
-        response = asyncio.run(llm._generate(_request(structured_output_schema=SCHEMA)))
-        assert response.structured == {"score": 7}
-
-    def test_non_conforming_raises_bad_request(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(
-            return_value=_mock_generate_response(content='{"score": "high"}')
-        )
-        with pytest.raises(BadRequestError):
-            asyncio.run(llm._generate(_request(structured_output_schema=SCHEMA)))

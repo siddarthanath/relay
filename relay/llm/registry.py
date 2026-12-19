@@ -3,7 +3,6 @@
 # Standard Library
 import os
 from pathlib import Path
-from typing import Dict, List
 
 # Private Library
 from relay.llm.base import BaseLlm
@@ -14,7 +13,7 @@ from relay.utils.file import load_env_file
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 # Maps known env var names → provider identifiers. GEMINI_API_KEY is treated as an alias for google.
-_ENV_KEY_MAP: Dict[str, LlmModelProviderTypes] = {
+_ENV_KEY_MAP: dict[str, LlmModelProviderTypes] = {
     "ANTHROPIC_API_KEY": "anthropic",
     "OPENAI_API_KEY": "openai",
     "GOOGLE_API_KEY": "google",
@@ -36,8 +35,8 @@ class LlmProviderRegistry:
     def __init__(
         self,
         env_file: str | Path | None = None,
-        model_names: Dict[LlmModelProviderTypes, str] | None = None,
-        model_tiers: Dict[LlmModelProviderTypes, Dict["ModelTier | str", str]] | None = None,
+        model_names: dict[LlmModelProviderTypes, str] | None = None,
+        model_tiers: dict[LlmModelProviderTypes, dict["ModelTier | str", str]] | None = None,
     ) -> None:
         """Initialise the registry.
 
@@ -59,10 +58,10 @@ class LlmProviderRegistry:
         Raises:
             FileNotFoundError: If env_file is provided but does not exist.
         """
-        self._model_names: Dict[str, str] = model_names or {}
-        self._model_tiers: Dict[str, Dict["ModelTier | str", str]] = model_tiers or {}
-        self._instances: Dict[str, BaseLlm] = {}
-        self._tier_instances: Dict[tuple[str, str], BaseLlm] = {}
+        self._model_names: dict[str, str] = model_names or {}
+        self._model_tiers: dict[str, dict[ModelTier | str, str]] = model_tiers or {}
+        self._instances: dict[str, BaseLlm] = {}
+        self._tier_instances: dict[tuple[str, str], BaseLlm] = {}
 
         if env_file is not None:
             load_env_file(Path(env_file))
@@ -111,11 +110,11 @@ class LlmProviderRegistry:
         return self._tier_instances[key]
 
     @property
-    def available(self) -> List[str]:
+    def available(self) -> list[str]:
         """List of provider names currently registered."""
         return list(self._instances.keys())
 
-    def tiers_for(self, provider: LlmModelProviderTypes) -> List[str]:
+    def tiers_for(self, provider: LlmModelProviderTypes) -> list[str]:
         """List the tier names registered for a provider (empty if none)."""
         return [tier for (prov, tier) in self._tier_instances if prov == provider]
 

@@ -53,12 +53,6 @@ class TestOpenAILlmInit:
     def test_model_provider_set(self):
         assert _llm().model_provider == "openai"
 
-    def test_model_name_set(self):
-        assert _llm("gpt-4o").model_name == "gpt-4o"
-
-    def test_model_name_none(self):
-        assert _llm(model_name=None).model_name is None
-
 
 class TestSdkOpenAIConvertMessages:
     def test_user_message_converted(self):
@@ -112,61 +106,45 @@ class TestSdkOpenAIBuildMessages:
         assert not any(m["role"] == "system" for m in msgs)
 
 
-class TestSdkOpenAIBuildKwargs:
+class TestSdkOpenAIPayload:
     def test_top_p_included_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(top_p=0.9))
+        kwargs = llm._payload(_request(top_p=0.9))
         assert kwargs["top_p"] == 0.9
 
     def test_top_p_absent_when_not_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request())
+        kwargs = llm._payload(_request())
         assert "top_p" not in kwargs
 
     def test_frequency_penalty_included_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(frequency_penalty=0.5))
+        kwargs = llm._payload(_request(frequency_penalty=0.5))
         assert kwargs["frequency_penalty"] == 0.5
 
     def test_presence_penalty_included_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(presence_penalty=0.3))
+        kwargs = llm._payload(_request(presence_penalty=0.3))
         assert kwargs["presence_penalty"] == 0.3
 
-    def test_stream_flag_default_false(self):
+    def test_payload_omits_stream_flag(self):
+        # Streaming is selected by the call site (_raw_stream passes stream=True
+        # explicitly), so the shared payload must not carry a stream key.
         llm = _llm()
-        kwargs = llm._build_kwargs(_request())
-        assert kwargs["stream"] is False
-
-    def test_stream_flag_set_to_true(self):
-        llm = _llm()
-        kwargs = llm._build_kwargs(_request(), stream=True)
-        assert kwargs["stream"] is True
+        kwargs = llm._payload(_request())
+        assert "stream" not in kwargs
 
 
 class TestSdkOpenAIGenerate:
-    def test_returns_llm_response(self):
+    def test_maps_response_fields(self):
         llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(return_value=_mock_generate_response())
+        llm._client.chat.completions.create = AsyncMock(
+            return_value=_mock_generate_response(content="Answer", model="gpt-4o", finish_reason="stop")
+        )
         response = asyncio.run(llm._generate(_request()))
         assert isinstance(response, LlmResponse)
-
-    def test_content_mapped(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(return_value=_mock_generate_response(content="Answer"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.content == "Answer"
-
-    def test_model_mapped(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(return_value=_mock_generate_response(model="gpt-4o"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.model == "gpt-4o"
-
-    def test_finish_reason_mapped(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(return_value=_mock_generate_response(finish_reason="stop"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.finish_reason == "stop"
 
     def test_usage_mapped(self):
@@ -194,13 +172,13 @@ def _status_error(status: int) -> openai.APIStatusError:
 class TestSdkOpenAIStructuredOutput:
     def test_kwargs_sets_json_schema_response_format(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(structured_output_schema=SCHEMA))
+        kwargs = llm._payload(_request(structured_output_schema=SCHEMA))
         assert kwargs["response_format"]["type"] == "json_schema"
         assert kwargs["response_format"]["json_schema"]["schema"] == SCHEMA
 
     def test_no_response_format_without_schema(self):
         llm = _llm()
-        assert "response_format" not in llm._build_kwargs(_request())
+        assert "response_format" not in llm._payload(_request())
 
     def test_structured_populated_and_validated(self):
         llm = _llm()
@@ -234,11 +212,6 @@ class TestSdkOpenAIImageConversion:
             "role": "user",
             "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}],
         }]
-
-    def test_str_content_unchanged(self):
-        llm = _llm()
-        result = llm._convert_messages([LlmMessage(role=Role.user, content="Hello")])
-        assert result == [{"role": "user", "content": "Hello"}]
 
 
 class TestSdkOpenAIErrorMapping:

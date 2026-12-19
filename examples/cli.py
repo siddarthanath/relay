@@ -9,9 +9,8 @@ import textwrap
 import click
 
 # Private Library
-from relay.llm.factory import LlmProviderFactory
+from relay.llm.factory import LlmProviderFactory, SUPPORTED_PROVIDERS
 from relay.llm.schemas import LlmMessage, LlmRequest, Role
-from relay.llm.constants import _PROVIDERS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -107,11 +106,12 @@ def _setup():
     _header("Step 1 of 3  —  Provider")
     _echo("  Which model provider do you want to use?")
     _echo()
-    _echo("    anthropic  Claude (Sonnet, Opus, Haiku)")
-    _echo("    google     Gemini (Flash, Pro)")
-    _echo("    openai     GPT (4o, o1, o3)")
+    _echo("    anthropic   Claude (Sonnet, Opus, Haiku)")
+    _echo("    google      Gemini (Flash, Pro)")
+    _echo("    openai      GPT (4o, o1, o3)")
+    _echo("    openrouter  Gateway to many models (vendor/model ids)")
     _echo()
-    provider = _prompt("Provider", choices=_PROVIDERS)
+    provider = _prompt("Provider", choices=SUPPORTED_PROVIDERS)
 
     _header("Step 2 of 3  —  API Key")
     _echo(f"  Enter your {provider.capitalize()} API key.")

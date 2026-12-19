@@ -1,7 +1,7 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
-from typing import Literal, Dict
+from typing import Literal, get_args
 
 # Private Library
 from relay.llm.base import BaseLlm
@@ -14,11 +14,14 @@ from relay.llm.providers.openrouter import OpenRouterLlm
 
 LlmModelProviderTypes = Literal["google", "openai", "anthropic", "openrouter"]
 
+# The providers Relay supports, derived from the Literal above so there is one source of truth.
+SUPPORTED_PROVIDERS: tuple[str, ...] = get_args(LlmModelProviderTypes)
+
 
 class LlmProviderFactory:
     """Factory for creating LLM provider instances."""
 
-    _PROVIDER_REGISTRY: Dict[str, type[BaseLlm]] = {
+    _PROVIDER_REGISTRY: dict[str, type[BaseLlm]] = {
         "anthropic": AnthropicLlm,
         "google": GoogleLlm,
         "openai": OpenAILlm,

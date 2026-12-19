@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 # Private Library
-from relay.llm.factory import LlmProviderFactory
+from relay.llm.factory import LlmProviderFactory, SUPPORTED_PROVIDERS
 from relay.llm.base import BaseLlm
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.providers.google import GoogleLlm
@@ -43,6 +43,11 @@ class TestLlmProviderFactory:
             llm = LlmProviderFactory.create("openrouter", "fake-key")
         assert isinstance(llm, OpenRouterLlm)
 
+    def test_supported_providers_match_registry(self):
+        # SUPPORTED_PROVIDERS is derived from the type Literal; it must stay in sync
+        # with the classes the factory can actually build.
+        assert set(SUPPORTED_PROVIDERS) == set(LlmProviderFactory._PROVIDER_REGISTRY)
+
     def test_model_name_passed_through(self):
         with _patch(OpenAILlm):
             llm = LlmProviderFactory.create("openai", "fake-key", model_name="gpt-4o")
@@ -65,8 +70,10 @@ class TestLlmProviderFactory:
                 self._client = MagicMock()
 
             def _create_client(self, api_key): return MagicMock()
-            async def _generate(self, request): ...
-            async def _stream(self, request): ...
+            def _payload(self, request): return {}
+            async def _call(self, request): ...
+            async def _raw_stream(self, request): ...
+            def _to_response(self, raw, request): ...
             def _convert_messages(self, messages): return []
             def list_models(self): return []
 
@@ -87,8 +94,10 @@ class TestLlmProviderFactory:
                 self._client = MagicMock()
 
             def _create_client(self, api_key): return MagicMock()
-            async def _generate(self, request): ...
-            async def _stream(self, request): ...
+            def _payload(self, request): return {}
+            async def _call(self, request): ...
+            async def _raw_stream(self, request): ...
+            def _to_response(self, raw, request): ...
             def _convert_messages(self, messages): return []
             def list_models(self): return []
 

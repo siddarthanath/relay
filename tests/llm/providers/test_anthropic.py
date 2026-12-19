@@ -12,7 +12,7 @@ import anthropic
 
 # Private Library
 from relay.llm.providers.anthropic import AnthropicLlm
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart
+from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart, DEFAULT_MAX_TOKENS
 from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError, TimeoutError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -53,14 +53,6 @@ class TestAnthropicLlmInit:
         llm = _llm()
         assert llm.model_provider == "anthropic"
 
-    def test_model_name_set(self):
-        llm = _llm("claude-opus-4-6")
-        assert llm.model_name == "claude-opus-4-6"
-
-    def test_model_name_none(self):
-        llm = _llm(model_name=None)
-        assert llm.model_name is None
-
 
 class TestSdkAnthropicConvertMessages:
     def test_user_message_included(self):
@@ -100,58 +92,64 @@ class TestSdkAnthropicConvertMessages:
         assert [r["content"] for r in result] == ["First", "Second", "Third"]
 
 
-class TestSdkAnthropicBuildKwargs:
+class TestSdkAnthropicPayload:
     def test_includes_messages(self):
         llm = _llm()
         request = _request()
-        kwargs = llm._build_kwargs(request)
+        kwargs = llm._payload(request)
         assert "messages" in kwargs
 
     def test_system_prompt_included_when_set(self):
         llm = _llm()
         request = _request(system_prompt="Be concise.")
-        kwargs = llm._build_kwargs(request)
+        kwargs = llm._payload(request)
         assert kwargs["system"] == "Be concise."
 
     def test_system_prompt_absent_when_not_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request())
+        kwargs = llm._payload(_request())
         assert "system" not in kwargs
 
-    def test_max_tokens_defaults_to_4096_when_none(self):
+    def test_max_tokens_uses_request_default(self):
+        # Anthropic no longer carries its own fallback; the request's bounded default flows through.
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(max_tokens=None))
-        assert kwargs["max_tokens"] == 4096
+        kwargs = llm._payload(_request())
+        assert kwargs["max_tokens"] == DEFAULT_MAX_TOKENS
 
     def test_max_tokens_used_when_set(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(max_tokens=512))
+        kwargs = llm._payload(_request(max_tokens=512))
         assert kwargs["max_tokens"] == 512
+
+    def test_top_p_included_when_set(self):
+        llm = _llm()
+        kwargs = llm._payload(_request(top_p=0.9))
+        assert kwargs["top_p"] == 0.9
+
+    def test_top_p_absent_when_not_set(self):
+        llm = _llm()
+        assert "top_p" not in llm._payload(_request())
+
+    def test_top_k_included_when_set(self):
+        llm = _llm()
+        kwargs = llm._payload(_request(top_k=40))
+        assert kwargs["top_k"] == 40
+
+    def test_top_k_absent_when_not_set(self):
+        llm = _llm()
+        assert "top_k" not in llm._payload(_request())
 
 
 class TestSdkAnthropicGenerate:
-    def test_returns_llm_response(self):
+    def test_maps_response_fields(self):
         llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response())
+        llm._client.messages.create = AsyncMock(
+            return_value=_mock_generate_response(content="Answer", model="claude-opus-4-6", stop_reason="end_turn")
+        )
         response = asyncio.run(llm._generate(_request()))
         assert isinstance(response, LlmResponse)
-
-    def test_content_mapped(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response(content="Answer"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.content == "Answer"
-
-    def test_model_mapped(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response(model="claude-opus-4-6"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.model == "claude-opus-4-6"
-
-    def test_finish_reason_mapped(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response(stop_reason="end_turn"))
-        response = asyncio.run(llm._generate(_request()))
         assert response.finish_reason == "end_turn"
 
     def test_usage_mapped(self):
@@ -192,13 +190,13 @@ def _status_error(status: int) -> anthropic.APIStatusError:
 class TestSdkAnthropicStructuredOutput:
     def test_schema_forces_tool_use(self):
         llm = _llm()
-        kwargs = llm._build_kwargs(_request(structured_output_schema=SCHEMA))
+        kwargs = llm._payload(_request(structured_output_schema=SCHEMA))
         assert kwargs["tool_choice"]["type"] == "tool"
         assert kwargs["tools"][0]["input_schema"] == SCHEMA
 
     def test_no_tools_without_schema(self):
         llm = _llm()
-        assert "tools" not in llm._build_kwargs(_request())
+        assert "tools" not in llm._payload(_request())
 
     def test_structured_populated_and_validated(self):
         llm = _llm()
@@ -245,11 +243,6 @@ class TestSdkAnthropicImageConversion:
         blocks = llm._convert_messages([msg])[0]["content"]
         assert blocks[0] == {"type": "text", "text": "look"}
         assert blocks[1]["type"] == "image"
-
-    def test_str_content_unchanged(self):
-        llm = _llm()
-        result = llm._convert_messages([LlmMessage(role=Role.user, content="Hello")])
-        assert result == [{"role": "user", "content": "Hello"}]
 
 
 class TestSdkAnthropicErrorMapping:

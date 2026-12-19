@@ -1,7 +1,7 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
-from typing import List, Literal, Union, Annotated
+from typing import Literal, Annotated
 from enum import Enum
 
 # Third Party Library
@@ -10,6 +10,13 @@ from pydantic import BaseModel, Field
 # Private Library
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
+
+# Default output ceiling. Every request is bounded (max_tokens is never None) so a caller can
+# compute a worst-case token/cost budget — input_tokens + max_tokens — before sending, and
+# refuse the call if it would breach a budget. Override per request for longer generations.
+DEFAULT_MAX_TOKENS = 4096
+
+
 class Role(str, Enum):
     user = "user"
     assistant = "assistant"
@@ -50,7 +57,7 @@ class ImagePart(BaseModel):
 
 
 # Discriminated on ``type`` so pydantic can parse plain dicts into the right part.
-ContentPart = Annotated[Union[TextPart, ImagePart], Field(discriminator="type")]
+ContentPart = Annotated[TextPart | ImagePart, Field(discriminator="type")]
 
 
 class LlmMessage(BaseModel):
@@ -63,19 +70,19 @@ class LlmMessage(BaseModel):
     role: Role = Field(
         description="Message role: user, assistant, or system"
     )
-    content: Union[str, List[ContentPart]] = Field(
+    content: str | list[ContentPart] = Field(
         description="Message content: plain text or a list of text/image parts"
     )
 
 class LlmRequest(BaseModel):
     """Request to LLM provider.
 
-    User-provided parameters for a single generation request.
-    Does NOT include API keys (those come from LLMConfig).
+    User-provided parameters for a single generation request. API keys are not part
+    of a request; they are supplied when the provider instance is created.
     """
 
     # Required user inputs
-    messages: List[LlmMessage] = Field(
+    messages: list[LlmMessage] = Field(
         description="Conversation history including current user message"
     )
 
@@ -83,8 +90,10 @@ class LlmRequest(BaseModel):
     temperature: float = Field(
         default=0.7, ge=0.0, le=2.0, description="Sampling temperature"
     )
-    max_tokens: int | None = Field(
-        default=None, description="Maximum tokens to generate"
+    max_tokens: int = Field(
+        default=DEFAULT_MAX_TOKENS,
+        ge=1,
+        description="Maximum output tokens (always bounded, so worst-case cost is known before the call)",
     )
 
     # Advanced features

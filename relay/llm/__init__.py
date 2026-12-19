@@ -1,6 +1,6 @@
 from relay.llm.providers import AnthropicLlm, GoogleLlm, OpenAILlm, OpenRouterLlm
 from relay.llm.base import BaseLlm
-from relay.llm.factory import LlmProviderFactory, LlmModelProviderTypes
+from relay.llm.factory import LlmProviderFactory, LlmModelProviderTypes, SUPPORTED_PROVIDERS
 from relay.llm.registry import LlmProviderRegistry
 from relay.llm.schemas import (
     LlmMessage,
@@ -37,6 +37,7 @@ __all__ = [
     "LlmProviderFactory",
     "LlmProviderRegistry",
     "LlmModelProviderTypes",
+    "SUPPORTED_PROVIDERS",
     "AnthropicLlm",
     "GoogleLlm",
     "OpenAILlm",
