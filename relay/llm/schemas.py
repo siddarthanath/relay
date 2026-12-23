@@ -155,7 +155,7 @@ class LlmResponse(BaseModel):
     model: str = Field(description="Model identifier used")
     finish_reason: str = Field(description="Why generation stopped (e.g., 'stop', 'length')")
     usage: Usage = Field(description="Typed token usage stats")
-    structured: dict | None = Field(
+    structured: dict | list | None = Field(
         default=None,
         description="Parsed + schema-validated JSON when a structured_output_schema was requested; None otherwise",
     )

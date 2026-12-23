@@ -8,7 +8,7 @@ import openai
 from openai import AsyncOpenAI
 
 # Private Library
-from relay.llm.base import BaseLlm, MAX_RETRIES
+from relay.llm.base import BaseLlm, MAX_RETRIES, TIMEOUT_SECONDS
 from relay.llm.schemas import Effort, LlmMessage, LlmRequest, LlmResponse, Usage, ImagePart
 from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
@@ -18,8 +18,9 @@ class OpenAILlm(BaseLlm):
     """OpenAI LLM provider implementation."""
 
     _TIMEOUT_ERRORS = (openai.APITimeoutError, *HTTP_TIMEOUT_ERRORS)
-    _STATUS_ERRORS = (openai.APIStatusError,)
-    _CONNECTION_ERRORS = (openai.APIConnectionError, *HTTP_CONNECTION_ERRORS)
+    # The SDK's base class: an error in the middle of a stream is raised as a plain APIError.
+    _STATUS_ERRORS = (openai.APIError,)
+    _CONNECTION_ERRORS = HTTP_CONNECTION_ERRORS
 
     # OpenAI deprecated max_tokens, and its reasoning models reject it outright.
     _MAX_TOKENS_PARAM = "max_completion_tokens"
@@ -28,7 +29,7 @@ class OpenAILlm(BaseLlm):
         super().__init__("openai", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return AsyncOpenAI(api_key=api_key, max_retries=MAX_RETRIES)
+        return AsyncOpenAI(api_key=api_key, max_retries=MAX_RETRIES, timeout=TIMEOUT_SECONDS)
 
     async def _call(self, request: LlmRequest):
         return await self._client.chat.completions.create(**self._payload(request))
@@ -46,7 +47,9 @@ class OpenAILlm(BaseLlm):
         structured = None
         if request.structured_output_schema is not None:
             # json_schema response_format returns the JSON as the message content.
-            structured = self._parse_structured_text(content, request.structured_output_schema)
+            structured = self._parse_structured_text(
+                content, request.structured_output_schema, raw.choices[0].finish_reason
+            )
         return LlmResponse(
             content=content,
             model=raw.model,
@@ -59,8 +62,11 @@ class OpenAILlm(BaseLlm):
     def _usage(um) -> Usage:
         """Build typed usage from OpenAI's ``usage`` object.
 
-        OpenAI counts reasoning inside ``completion_tokens``, so it is split out here.
+        OpenAI counts reasoning inside ``completion_tokens``, so it is split out here. Some
+        models behind OpenRouter report no usage, which is recorded as zero.
         """
+        if um is None:
+            return Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
         details = um.completion_tokens_details
         thinking = (details.reasoning_tokens if details else 0) or 0
         return Usage(

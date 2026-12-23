@@ -8,7 +8,7 @@ import anthropic
 from anthropic import AsyncAnthropic
 
 # Private Library
-from relay.llm.base import BaseLlm, MAX_RETRIES
+from relay.llm.base import BaseLlm, MAX_RETRIES, TIMEOUT_SECONDS
 from relay.llm.schemas import Effort, LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 from relay.llm.errors import BadRequestError
 from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
@@ -22,11 +22,28 @@ class AnthropicLlm(BaseLlm):
     _STATUS_ERRORS = (anthropic.APIStatusError,)
     _CONNECTION_ERRORS = (anthropic.APIConnectionError, *HTTP_CONNECTION_ERRORS)
 
+    # An error in the middle of a stream arrives under the stream's own 200 status, so only its
+    # type says what went wrong.
+    _STATUS_BY_ERROR_TYPE = {
+        "invalid_request_error": 400,
+        "authentication_error": 401,
+        "permission_error": 403,
+        "rate_limit_error": 429,
+        "overloaded_error": 529,
+    }
+
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("anthropic", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return AsyncAnthropic(api_key=api_key, max_retries=MAX_RETRIES)
+        # An explicit timeout also stops the SDK refusing large max_tokens without streaming.
+        return AsyncAnthropic(api_key=api_key, max_retries=MAX_RETRIES, timeout=TIMEOUT_SECONDS)
+
+    def _status_code(self, exc: Exception) -> int | None:
+        status = super()._status_code(exc)
+        if status == 200 and isinstance(exc.body, dict):
+            return self._STATUS_BY_ERROR_TYPE.get((exc.body.get("error") or {}).get("type"))
+        return status
 
     async def _call(self, request: LlmRequest):
         return await self._client.messages.create(**self._payload(request))
@@ -42,7 +59,9 @@ class AnthropicLlm(BaseLlm):
         structured = None
         if request.structured_output_schema is not None:
             # The json_schema output format returns the JSON as the message text.
-            structured = self._parse_structured_text(content, request.structured_output_schema)
+            structured = self._parse_structured_text(
+                content, request.structured_output_schema, raw.stop_reason
+            )
         return LlmResponse(
             content=content,
             model=raw.model,
@@ -85,8 +104,8 @@ class AnthropicLlm(BaseLlm):
             **self._base_kwargs(request),
             "messages": self._convert_messages(request.messages),
         }
-        if request.system_prompt:
-            kwargs["system"] = request.system_prompt
+        if system := self._system_text(request):
+            kwargs["system"] = system
         # Newer SDKs dropped the sampling arguments, though some models still accept them, so
         # they go in the request body. A model that does not accept them answers with a 400.
         kwargs.pop("temperature", None)
@@ -111,7 +130,7 @@ class AnthropicLlm(BaseLlm):
         return kwargs
 
     def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
-        # System messages handled via top-level system param - exclude here.
+        # System messages go in the top-level system param (see _system_text) - exclude here.
         converted: list[dict] = []
         for msg in messages:
             if msg.role == Role.system:

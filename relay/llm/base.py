@@ -11,7 +11,7 @@ from typing import Literal, overload
 import jsonschema
 
 # Private Library
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, ContentPart, TextPart
+from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, ContentPart, Role, TextPart
 from relay.llm.errors import (
     RelayError,
     AuthError,
@@ -28,6 +28,9 @@ from relay.llm.errors import (
 # Retry-After and also cover streams and model listing), so Relay must not add its own loop:
 # the two would multiply.
 MAX_RETRIES = 2
+
+# Per attempt, for every provider. Set explicitly because Google's SDK has no timeout by default.
+TIMEOUT_SECONDS = 600
 
 
 class BaseLlm(ABC):
@@ -88,6 +91,8 @@ class BaseLlm(ABC):
         Raises:
             RelayError: Typed, provider-agnostic errors (rate limit, auth, etc.).
         """
+        if not self.model_name:
+            raise BadRequestError("No model name was set. Pass model_name, or pick one from list_models().")
         return self._stream(request) if stream else await self._generate(request)
 
     async def list_models(self) -> list[str]:
@@ -130,7 +135,7 @@ class BaseLlm(ABC):
             raise ProviderError(str(e)) from e
 
     def _status_code(self, exc: Exception) -> int | None:
-        """Read the HTTP status off a provider status error (overridden where the SDK differs)."""
+        """Read the HTTP status off a provider error (overridden where the SDK differs)."""
         return getattr(exc, "status_code", None)
 
     def _base_kwargs(self, request: LlmRequest) -> dict:
@@ -155,7 +160,20 @@ class BaseLlm(ABC):
         return message.content
 
     @staticmethod
-    def _validate_structured(data: dict, schema: dict) -> dict:
+    def _system_text(request: LlmRequest) -> str | None:
+        """Join the system prompt and any system messages, for APIs that take them separately."""
+        texts = [request.system_prompt] if request.system_prompt else []
+        for message in request.messages:
+            if message.role != Role.system:
+                continue
+            for part in BaseLlm._parts(message):
+                if not isinstance(part, TextPart):
+                    raise BadRequestError("System messages can only contain text.")
+                texts.append(part.text)
+        return "\n\n".join(texts) or None
+
+    @staticmethod
+    def _validate_structured(data: dict | list, schema: dict) -> dict | list:
         """Validate ``data`` against ``schema``; raise BadRequestError if it does not conform."""
         try:
             jsonschema.validate(instance=data, schema=schema)
@@ -168,12 +186,15 @@ class BaseLlm(ABC):
         return data
 
     @classmethod
-    def _parse_structured_text(cls, text: str, schema: dict) -> dict:
+    def _parse_structured_text(cls, text: str, schema: dict, finish_reason: str) -> dict | list:
         """Parse a JSON string returned by the model and validate it against the schema."""
         try:
             data = json.loads(text)
         except (json.JSONDecodeError, TypeError) as e:
-            raise BadRequestError("Structured output was not valid JSON") from e
+            raise BadRequestError(
+                f"Structured output was not valid JSON (finish reason: {finish_reason}). "
+                "If it was cut off, raise max_tokens."
+            ) from e
         return cls._validate_structured(data, schema)
 
     # ───────────────────────────── Shared error mapping ───────────────────────────── #

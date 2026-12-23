@@ -97,3 +97,19 @@ class TestLoadEnvFile:
         p = _write_env(tmp_path, "  PADDED  =value\n")
         load_env_file(p)
         assert os.environ["PADDED"] == "value"
+
+    @pytest.mark.parametrize(("line", "expected"), [
+        ("export K=v", "v"),
+        ("K=v # note", "v"),
+        ("K=v#1", "v#1"),  # a hash inside a value is not a comment
+        ("K= # note", ""),
+        ('K="v # 1" # note', "v # 1"),
+        ("K=caf\u00e9", "caf\u00e9"),
+        ("\ufeffK=v", "v"),
+    ])
+    def test_line_formats(self, line, expected, tmp_path, monkeypatch):
+        monkeypatch.delenv("K", raising=False)
+        path = tmp_path / ".env"
+        path.write_text(line, encoding="utf-8")
+        load_env_file(path)
+        assert os.environ["K"] == expected

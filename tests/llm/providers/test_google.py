@@ -159,7 +159,7 @@ class TestSdkGoogleStructuredOutput:
         llm = _llm()
         config = llm._payload(_request(structured_output_schema=SCHEMA))
         assert config.response_mime_type == "application/json"
-        assert config.response_schema is not None
+        assert config.response_json_schema == SCHEMA
 
     def test_config_no_json_mode_without_schema(self):
         llm = _llm()
