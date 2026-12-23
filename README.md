@@ -160,6 +160,12 @@ llm = LlmProviderFactory.create(provider="openrouter",
 response = await llm.generate(request)
 ```
 
+Some models are free, and their names end in `:free`. The default (`fast`) model is one of them. Free models are sometimes rate limited (`RateLimitError`), and their providers may keep or train on your prompts, so check before sending private data. To list them all:
+
+```python
+free_models = [name for name in await llm.list_models() if name.endswith(":free")]
+```
+
 ### 7. Choosing a model and effort
 
 There are two separate choices: **which model** answers, and **how hard** it thinks.
@@ -170,7 +176,7 @@ from relay.llm import Effort, LlmProviderRegistry, ModelTier
 registry = LlmProviderRegistry(env_file=".env")
 
 # Which model: by tier, or by exact name
-llm = registry.get("anthropic")                               # balanced (the default)
+llm = registry.get("anthropic")                               # fast (the default, and the cheapest)
 llm = registry.get("anthropic", ModelTier.powerful)
 llm = registry.get("anthropic", model="claude-fable-5-2")     # any model the provider offers
 
@@ -186,7 +192,7 @@ Each tier has a default model:
 | `anthropic` | `claude-haiku-5-5` | `claude-sonnet-5-6` | `claude-opus-5-6` |
 | `google` | `gemini-3.5-flash-lite` | `gemini-4-neon` | `gemini-4-carbon` |
 | `openai` | `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.3-astra` |
-| `openrouter` | `anthropic/claude-haiku-5.5` | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6` |
+| `openrouter` | `particle-ai/particle-1:free` | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6` |
 
 These defaults change as providers release and retire models. To pin your own, override any
 tier; the rest keep their defaults:

@@ -27,7 +27,7 @@ class ModelTier(StrEnum):
     """Which model to use, chosen by capability rather than by name.
 
     Each provider's tiers map to concrete models in ``DEFAULT_MODEL_TIERS``, which
-    ``LlmProviderRegistry(model_tiers=...)`` can override. ``balanced`` is the default.
+    ``LlmProviderRegistry(model_tiers=...)`` can override. ``fast`` is the default.
     """
 
     fast = "fast"

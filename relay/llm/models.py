@@ -25,7 +25,7 @@ DEFAULT_MODEL_TIERS: dict[LlmModelProviderTypes, dict[ModelTier, str]] = {
         ModelTier.powerful: "gpt-6.3-astra",
     },
     "openrouter": {
-        ModelTier.fast: "anthropic/claude-haiku-5.5",
+        ModelTier.fast: "particle-ai/particle-1:free",  # free, so sometimes rate limited
         ModelTier.balanced: "anthropic/claude-sonnet-5.6",
         ModelTier.powerful: "anthropic/claude-opus-5.6",
     },

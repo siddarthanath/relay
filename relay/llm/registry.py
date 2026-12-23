@@ -73,7 +73,7 @@ class LlmProviderRegistry:
 
         Args:
             provider: One of "anthropic", "openai", "google", "openrouter".
-            tier: Capability tier (ModelTier or its string value). Defaults to balanced.
+            tier: Capability tier (ModelTier or its string value). Defaults to fast, the cheapest.
             model: Exact model name, passed to the provider as is. Use instead of tier.
 
         Returns:
@@ -90,7 +90,7 @@ class LlmProviderRegistry:
             available = self.available or ["none — check your API keys"]
             raise KeyError(f"No API key for provider='{provider}'. Available: {available}")
 
-        model = model or self._model_tiers[provider][ModelTier(tier or ModelTier.balanced)]
+        model = model or self._model_tiers[provider][ModelTier(tier or ModelTier.fast)]
         key = (provider, model)
         if key not in self._instances or self._instances[key].closed:
             self._instances[key] = LlmProviderFactory.create(

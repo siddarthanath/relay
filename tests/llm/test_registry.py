@@ -164,9 +164,9 @@ class TestModelSelection:
         assert llm.model_name == DEFAULT_MODEL_TIERS["google"][ModelTier.powerful]
         assert registry.get("google", "powerful") is llm  # plain string works too
 
-    def test_no_tier_means_balanced(self, monkeypatch):
+    def test_no_tier_means_fast(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch)
-        assert registry.get("openai") is registry.get("openai", ModelTier.balanced)
+        assert registry.get("openai") is registry.get("openai", ModelTier.fast)
 
     def test_override_changes_only_that_tier(self, monkeypatch):
         registry = _registry_with_all_keys(monkeypatch, model_tiers={"openai": {"fast": "my-model"}})

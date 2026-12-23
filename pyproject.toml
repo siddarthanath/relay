@@ -61,6 +61,11 @@ packages = ["relay"]
 [tool.hatch.build.targets.wheel.force-include]
 "relay/py.typed" = "relay/py.typed"
 
+[tool.pytest.ini_options]
+# Live tests call the real provider APIs and cost money, so they need an explicit `-m live`.
+markers = ["live: calls the real provider APIs"]
+addopts = "-m 'not live'"
+
 [tool.ruff.lint]
 # Lint is scoped to: E9 (syntax/runtime errors), F (pyflakes — unused imports, undefined
 # names, etc.) and UP (pyupgrade). UP enforces modern built-in generics (list/dict) and
