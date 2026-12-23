@@ -34,7 +34,8 @@ class BaseLlm(ABC):
     """Abstract base class for LLM providers.
 
     Callers use only the public surface: ``generate()``, ``list_models()``, the
-    ``async with`` context manager, and the ``model_provider`` / ``model_name`` attributes.
+    ``async with`` context manager, and the ``model_provider`` / ``model_name`` / ``closed``
+    attributes.
     Everything else is a protected template-method hook that a concrete provider fills in
     (``_create_client``, ``_payload``, ``_call``, ``_raw_stream``, ``_to_response``,
     ``_convert_messages``, ``_list_models``). The orchestration here — error mapping and the
@@ -49,16 +50,23 @@ class BaseLlm(ABC):
     def __init__(self, model_provider: str, api_key: str, model_name: str | None = None) -> None:
         self.model_provider = model_provider
         self.model_name = model_name
+        self.closed = False
+        # Open ``async with`` blocks. An instance can be shared, so only the last one closes it.
+        self._users = 0
         # Sync construction of the provider SDK client; closed via the context manager.
         self._client = self._create_client(api_key)
 
     # ───────────────────────────── Public API ───────────────────────────── #
 
     async def __aenter__(self) -> "BaseLlm":
+        self._users += 1
         return self
 
     async def __aexit__(self, _exc_type, _exc_val, _exc_tb) -> bool:
-        await self._close_client()
+        self._users -= 1
+        if self._users == 0:
+            self.closed = True  # set before awaiting, so no one picks it up mid-close
+            await self._close_client()
         return False
 
     @overload

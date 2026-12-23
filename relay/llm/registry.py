@@ -26,7 +26,8 @@ _ENV_KEY_MAP: dict[str, LlmModelProviderTypes] = {
 class LlmProviderRegistry:
     """Ready-to-use LLMs for every provider with an API key in the environment or a .env file.
 
-    Pick a model by tier or by name; each one is created on first use and then reused.
+    Pick a model by tier or by name; each one is created on first use, then reused
+    until it is closed.
     """
 
     def __init__(
@@ -76,7 +77,8 @@ class LlmProviderRegistry:
             model: Exact model name, passed to the provider as is. Use instead of tier.
 
         Returns:
-            Ready-to-use BaseLlm instance; the same one for the same provider and model.
+            Ready-to-use BaseLlm instance, shared by every caller of the same provider and
+            model until it is closed.
 
         Raises:
             KeyError: If the provider has no API key.
@@ -90,7 +92,7 @@ class LlmProviderRegistry:
 
         model = model or self._model_tiers[provider][ModelTier(tier or ModelTier.balanced)]
         key = (provider, model)
-        if key not in self._instances:
+        if key not in self._instances or self._instances[key].closed:
             self._instances[key] = LlmProviderFactory.create(
                 provider=provider,
                 api_key=self._api_keys[provider],
