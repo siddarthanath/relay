@@ -160,7 +160,7 @@ llm = LlmProviderFactory.create(provider="openrouter",
 response = await llm.generate(request)
 ```
 
-Some models are free, and their names end in `:free`. To let OpenRouter pick a free one for you, use `openrouter/free`:
+Some models are free, and their names end in `:free`. The default (`fast`) model is one of them. Free models are sometimes rate limited (`RateLimitError`), and their providers may keep or train on your prompts, so check before sending private data. To list them all:
 
 ```python
 free_models = [name for name in await llm.list_models() if name.endswith(":free")]
@@ -192,7 +192,7 @@ Each tier has a default model:
 | `anthropic` | `claude-haiku-5-5` | `claude-sonnet-5-6` | `claude-opus-5-6` |
 | `google` | `gemini-3.5-flash-lite` | `gemini-4-neon` | `gemini-4-carbon` |
 | `openai` | `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.3-astra` |
-| `openrouter` | `anthropic/claude-haiku-5.5` | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6` |
+| `openrouter` | `particle-ai/particle-1:free` | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6` |
 
 These defaults change as providers release and retire models. To pin your own, override any
 tier; the rest keep their defaults:

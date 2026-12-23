@@ -26,7 +26,7 @@ uv run pytest -m live                   # every provider that has a key
 uv run pytest -m live -k anthropic      # one provider
 ```
 
-Put the keys in a `.env` file in the repo root (git ignores it). Providers without a key are skipped. The calls are billed to your accounts, and the prompts are short to keep that small. OpenRouter runs on its free models.
+Put the keys in a `.env` file in the repo root (git ignores it). Providers without a key are skipped. The calls are billed to your accounts, and use each provider's cheapest default model to keep that small. OpenRouter's is a free model, so rerun a test that fails with `RateLimitError`.
 
 ```text
 ANTHROPIC_API_KEY=...

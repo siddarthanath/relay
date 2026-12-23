@@ -43,9 +43,6 @@ pytestmark = [pytest.mark.live, pytest.mark.parametrize("provider", SUPPORTED_PR
 
 ENV_FILE = Path(__file__).parents[2] / ".env"
 
-# OpenRouter's own router to its free models.
-MODEL_TIERS = {"openrouter": {ModelTier.fast: "openrouter/free"}}
-
 CITY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -62,7 +59,7 @@ CITY_SCHEMA = {
 @pytest.fixture(scope="module")
 def registry() -> LlmProviderRegistry:
     with patch.dict(os.environ):  # keeps the keys out of every other test's environment
-        return LlmProviderRegistry(env_file=ENV_FILE if ENV_FILE.exists() else None, model_tiers=MODEL_TIERS)
+        return LlmProviderRegistry(env_file=ENV_FILE if ENV_FILE.exists() else None)
 
 
 @pytest.fixture
