@@ -160,6 +160,12 @@ llm = LlmProviderFactory.create(provider="openrouter",
 response = await llm.generate(request)
 ```
 
+Some models are free, and their names end in `:free`. To let OpenRouter pick a free one for you, use `openrouter/free`:
+
+```python
+free_models = [name for name in await llm.list_models() if name.endswith(":free")]
+```
+
 ### 7. Choosing a model and effort
 
 There are two separate choices: **which model** answers, and **how hard** it thinks.
