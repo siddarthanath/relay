@@ -170,7 +170,7 @@ from relay.llm import Effort, LlmProviderRegistry, ModelTier
 registry = LlmProviderRegistry(env_file=".env")
 
 # Which model: by tier, or by exact name
-llm = registry.get("anthropic")                               # balanced (the default)
+llm = registry.get("anthropic")                               # fast (the default, and the cheapest)
 llm = registry.get("anthropic", ModelTier.powerful)
 llm = registry.get("anthropic", model="claude-fable-5-2")     # any model the provider offers
 
