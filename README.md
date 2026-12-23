@@ -230,6 +230,13 @@ uv lock --upgrade                       # move the locked dependencies to their 
 
 Commit subjects use `type: message`, for example `fix: close the client on exit`. CI runs lint, tests (oldest and newest supported dependencies), a build, a link check and a secret scan on every pull request.
 
+### Releasing
+
+1. Run `uv version --bump minor` (or `patch`), which updates `pyproject.toml` and `uv.lock`.
+2. Open a pull request. Write the highlights and any breaking changes in its description.
+3. Merge it. CI tags the version and publishes a GitHub Release, with that description at the top of the notes.
+
+
 
 ## Citation
 

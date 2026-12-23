@@ -1,0 +1,55 @@
+name: Release
+
+# Merging a pull request that changes the version in pyproject.toml publishes that version. The
+# pull request's description becomes the top of the release notes.
+on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency: release
+
+defaults:
+  run:
+    shell: bash # also turns on pipefail, so a failed read stops the release
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Compare the version with the one before this push
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          read_version() { python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'; }
+          old=$(git show "$BEFORE:pyproject.toml" | read_version)
+          new=$(read_version < pyproject.toml)
+          echo "$old -> $new"
+          if [ "$old" != "$new" ]; then echo "new=$new" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Build
+        if: steps.version.outputs.new
+        run: uv build
+
+      - name: Publish
+        if: steps.version.outputs.new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.new }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG"; then echo "$TAG already exists"; exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].body // ""' > notes.md
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file notes.md --generate-notes --notes-start-tag "$(git describe --tags --abbrev=0)"
