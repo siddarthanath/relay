@@ -7,13 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 # Third Party Library
 import pytest
-import httpx
 from google.genai import errors as genai_errors
 
 # Private Library
 from relay.llm.providers.google import GoogleLlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart
-from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError, TimeoutError
+from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -231,22 +230,6 @@ class TestSdkGoogleErrorMapping:
     def test_500_maps_to_provider_error(self):
         llm = _llm()
         llm._client.aio.models.generate_content = AsyncMock(side_effect=genai_errors.APIError(500, {}, None))
-        with pytest.raises(ProviderError):
-            asyncio.run(llm._generate(_request()))
-
-    def test_timeout_maps_to_timeout(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(side_effect=httpx.TimeoutException("slow"))
-        with pytest.raises(TimeoutError):
-            asyncio.run(llm._generate(_request()))
-
-    def test_connection_error_maps_to_provider_error(self):
-        # genai's APIError only covers received responses; a transport failure (host
-        # unreachable) is a raw httpx error and must still map to ProviderError.
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(
-            side_effect=httpx.ConnectError("name or service not known")
-        )
         with pytest.raises(ProviderError):
             asyncio.run(llm._generate(_request()))
 

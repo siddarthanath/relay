@@ -4,7 +4,6 @@
 from collections.abc import AsyncIterator
 
 # Third Party Library
-import httpx
 from google import genai
 from google.genai import types
 from google.genai import errors as genai_errors
@@ -12,18 +11,19 @@ from google.genai import errors as genai_errors
 # Private Library
 from relay.llm.base import BaseLlm, MAX_RETRIES
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
+from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class GoogleLlm(BaseLlm):
     """Google Gemini LLM provider implementation."""
 
-    _TIMEOUT_ERRORS = (httpx.TimeoutException,)
+    _TIMEOUT_ERRORS = HTTP_TIMEOUT_ERRORS
     _STATUS_ERRORS = (genai_errors.APIError,)
     # genai's APIError only covers responses it received; a transport failure (host
-    # unreachable) surfaces as a raw httpx error. Timeout is a TransportError subclass but
+    # unreachable) surfaces as a raw HTTP-library error. Timeout is a TransportError subclass but
     # is matched first in _errors(), so the rest map to ProviderError like the other providers.
-    _CONNECTION_ERRORS = (httpx.TransportError,)
+    _CONNECTION_ERRORS = HTTP_CONNECTION_ERRORS
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("google", api_key, model_name)

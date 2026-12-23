@@ -13,7 +13,7 @@ import anthropic
 # Private Library
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart, DEFAULT_MAX_TOKENS
-from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError, TimeoutError
+from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -120,24 +120,6 @@ class TestSdkAnthropicPayload:
         llm = _llm()
         kwargs = llm._payload(_request(max_tokens=512))
         assert kwargs["max_tokens"] == 512
-
-    def test_top_p_included_when_set(self):
-        llm = _llm()
-        kwargs = llm._payload(_request(top_p=0.9))
-        assert kwargs["top_p"] == 0.9
-
-    def test_top_p_absent_when_not_set(self):
-        llm = _llm()
-        assert "top_p" not in llm._payload(_request())
-
-    def test_top_k_included_when_set(self):
-        llm = _llm()
-        kwargs = llm._payload(_request(top_k=40))
-        assert kwargs["top_k"] == 40
-
-    def test_top_k_absent_when_not_set(self):
-        llm = _llm()
-        assert "top_k" not in llm._payload(_request())
 
 
 class TestSdkAnthropicGenerate:
@@ -274,13 +256,6 @@ class TestSdkAnthropicErrorMapping:
         llm = _llm()
         llm._client.messages.create = AsyncMock(side_effect=_status_error(500))
         with pytest.raises(ProviderError):
-            asyncio.run(llm._generate(_request()))
-
-    def test_timeout_maps_to_timeout(self):
-        llm = _llm()
-        req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-        llm._client.messages.create = AsyncMock(side_effect=anthropic.APITimeoutError(request=req))
-        with pytest.raises(TimeoutError):
             asyncio.run(llm._generate(_request()))
 
 

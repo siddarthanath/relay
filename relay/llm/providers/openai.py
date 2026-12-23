@@ -4,22 +4,22 @@
 from collections.abc import AsyncIterator
 
 # Third Party Library
-import httpx
 import openai
 from openai import AsyncOpenAI
 
 # Private Library
 from relay.llm.base import BaseLlm, MAX_RETRIES, STRUCTURED_OUTPUT_NAME
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, ImagePart
+from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class OpenAILlm(BaseLlm):
     """OpenAI LLM provider implementation."""
 
-    _TIMEOUT_ERRORS = (openai.APITimeoutError, httpx.TimeoutException)
+    _TIMEOUT_ERRORS = (openai.APITimeoutError, *HTTP_TIMEOUT_ERRORS)
     _STATUS_ERRORS = (openai.APIStatusError,)
-    _CONNECTION_ERRORS = (openai.APIConnectionError,)
+    _CONNECTION_ERRORS = (openai.APIConnectionError, *HTTP_CONNECTION_ERRORS)
 
     # OpenAI deprecated max_tokens, and its reasoning models reject it outright.
     _MAX_TOKENS_PARAM = "max_completion_tokens"

@@ -12,7 +12,7 @@ import openai
 # Private Library
 from relay.llm.providers.openai import OpenAILlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart
-from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, TimeoutError
+from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -231,13 +231,6 @@ class TestSdkOpenAIErrorMapping:
         llm = _llm()
         llm._client.chat.completions.create = AsyncMock(side_effect=_status_error(503))
         with pytest.raises(OverloadedError):
-            asyncio.run(llm._generate(_request()))
-
-    def test_timeout_maps_to_timeout(self):
-        llm = _llm()
-        req = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
-        llm._client.chat.completions.create = AsyncMock(side_effect=openai.APITimeoutError(request=req))
-        with pytest.raises(TimeoutError):
             asyncio.run(llm._generate(_request()))
 
 

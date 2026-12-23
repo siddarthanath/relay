@@ -5,7 +5,6 @@ import json
 from collections.abc import AsyncIterator
 
 # Third Party Library
-import httpx
 import anthropic
 from anthropic import AsyncAnthropic
 
@@ -13,15 +12,16 @@ from anthropic import AsyncAnthropic
 from relay.llm.base import BaseLlm, MAX_RETRIES, STRUCTURED_OUTPUT_NAME
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 from relay.llm.errors import BadRequestError
+from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class AnthropicLlm(BaseLlm):
     """Anthropic Claude LLM provider implementation."""
 
-    _TIMEOUT_ERRORS = (anthropic.APITimeoutError, httpx.TimeoutException)
+    _TIMEOUT_ERRORS = (anthropic.APITimeoutError, *HTTP_TIMEOUT_ERRORS)
     _STATUS_ERRORS = (anthropic.APIStatusError,)
-    _CONNECTION_ERRORS = (anthropic.APIConnectionError,)
+    _CONNECTION_ERRORS = (anthropic.APIConnectionError, *HTTP_CONNECTION_ERRORS)
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("anthropic", api_key, model_name)
@@ -84,10 +84,13 @@ class AnthropicLlm(BaseLlm):
         }
         if request.system_prompt:
             kwargs["system"] = request.system_prompt
-        if request.top_p is not None:
-            kwargs["top_p"] = request.top_p
-        if request.top_k is not None:
-            kwargs["top_k"] = request.top_k
+        # Newer SDKs dropped the sampling arguments, though some models still accept them, so
+        # they go in the request body. A model that does not accept them answers with a 400.
+        kwargs.pop("temperature", None)
+        sampling = {"temperature": request.temperature, "top_p": request.top_p, "top_k": request.top_k}
+        sampling = {name: value for name, value in sampling.items() if value is not None}
+        if sampling:
+            kwargs["extra_body"] = sampling
         if request.structured_output_schema is not None:
             # Anthropic has no JSON-schema response mode, so we force a single tool call
             # whose input_schema *is* the requested schema and read the tool input back.

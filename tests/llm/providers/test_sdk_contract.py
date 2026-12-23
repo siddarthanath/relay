@@ -3,17 +3,20 @@
 # Standard Library
 import asyncio
 import json
+import socket
+import ssl
+from importlib import import_module
+from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 # Third Party Library
-import httpx
 import pytest
 
 # Private Library
 from relay.llm import AnthropicLlm, GoogleLlm, LlmMessage, LlmRequest, OpenAILlm, OpenRouterLlm, Role
 from relay.llm.base import MAX_RETRIES
-from relay.llm.errors import AuthError, RateLimitError
+from relay.llm.errors import AuthError, ProviderError, RateLimitError, TimeoutError
 from relay.llm.schemas import DEFAULT_MAX_TOKENS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -22,19 +25,39 @@ from relay.llm.schemas import DEFAULT_MAX_TOKENS
 
 PROVIDERS = [OpenAILlm, OpenRouterLlm, AnthropicLlm, GoogleLlm]
 OPENAI_LIKE = [OpenAILlm, OpenRouterLlm]
+SSL_CONTEXT = ssl.create_default_context()  # slow to build, so every client shares one
 
 
 @pytest.fixture
 def network(monkeypatch):
-    """Answer every httpx request with ``network.reply`` and record it in ``network.requests``."""
+    """Answer every SDK request with ``network.reply`` and record it in ``network.requests``.
+
+    Newer SDKs use httpx2 and older ones httpx, so both are faked. A reply is ``(status, options)``
+    for the library's Response class, or the name of a library exception to raise.
+    """
     net = SimpleNamespace(requests=[], reply=None)
 
-    async def handle(_transport, request):
-        await request.aread()
-        net.requests.append(request)
-        return net.reply(request)
+    def fake(library):
+        async def handle(_transport, request):
+            await request.aread()
+            net.requests.append(request)
+            reply = net.reply(request)
+            if isinstance(reply, str):
+                raise getattr(library, reply)("boom")
+            status, options = reply
+            return library.Response(status, **options)
 
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+        return handle
+
+    def no_real_traffic(*_args, **_kwargs):
+        raise AssertionError("a test tried to reach the real network")
+
+    for name in ("httpx", "httpx2"):
+        if find_spec(name):
+            library = import_module(name)
+            monkeypatch.setattr(library.AsyncHTTPTransport, "handle_async_request", fake(library))
+    monkeypatch.setattr(ssl, "create_default_context", lambda *_args, **_kwargs: SSL_CONTEXT)
+    monkeypatch.setattr(socket, "getaddrinfo", no_real_traffic)
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())  # no real retry delays
     return net
 
@@ -49,7 +72,7 @@ def _request(**kwargs) -> LlmRequest:
 
 def _error(status):
     body = {"error": {"message": "boom", "code": status, "status": "X"}}
-    return lambda _request: httpx.Response(status, json=body, headers={"retry-after-ms": "1"})
+    return lambda _request: (status, {"json": body, "headers": {"retry-after-ms": "1"}})
 
 
 def _success(cls, text="Hi"):
@@ -73,7 +96,7 @@ def _success(cls, text="Hi"):
             "candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": parts}}],
             "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 2, "totalTokenCount": 3},
         }
-    return lambda _request: httpx.Response(200, json=body)
+    return lambda _request: (200, {"json": body})
 
 
 async def _stream(llm):
@@ -132,6 +155,20 @@ class TestRetries:
 
 
 @pytest.mark.parametrize("cls", PROVIDERS)
+@pytest.mark.parametrize(("failure", "expected"), [("ReadTimeout", TimeoutError), ("ConnectError", ProviderError)])
+class TestNetworkFailures:
+    def test_generate(self, cls, failure, expected, network):
+        network.reply = lambda _request: failure
+        with pytest.raises(expected):
+            asyncio.run(_llm(cls).generate(_request()))
+
+    def test_stream(self, cls, failure, expected, network):
+        network.reply = lambda _request: failure
+        with pytest.raises(expected):
+            asyncio.run(_stream(_llm(cls)))
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
 class TestContextManager:
     def test_closes_client(self, cls, network):
         network.reply = _success(cls)
@@ -172,7 +209,7 @@ class TestListModels:
                 body = {"models": [{"name": "models/b" if first else "models/a"}]}
                 if first:
                     body["nextPageToken"] = "next"
-            return httpx.Response(200, json=body)
+            return (200, {"json": body})
 
         network.reply = reply
         assert asyncio.run(_llm(cls).list_models()) == ["a", "b"]
@@ -183,6 +220,13 @@ class TestListModels:
             asyncio.run(_llm(cls).list_models())
 
 
+def test_anthropic_sampling_reaches_the_request_body(network):
+    network.reply = _success(AnthropicLlm)
+    asyncio.run(_llm(AnthropicLlm).generate(_request(temperature=0.5, top_p=0.9, top_k=40)))
+    body = json.loads(network.requests[0].content)
+    assert (body["temperature"], body["top_p"], body["top_k"]) == (0.5, 0.9, 40)
+
+
 @pytest.mark.parametrize("cls", OPENAI_LIKE)
 def test_stream_skips_chunks_without_choices(cls, network):
     def chunk(choices):
@@ -190,7 +234,7 @@ def test_stream_skips_chunks_without_choices(cls, network):
         return f"data: {json.dumps(body)}\n\n"
 
     text = chunk([{"index": 0, "delta": {"content": "Hi"}}]) + chunk([]) + "data: [DONE]\n\n"
-    network.reply = lambda _r: httpx.Response(200, text=text, headers={"content-type": "text/event-stream"})
+    network.reply = lambda _r: (200, {"text": text, "headers": {"content-type": "text/event-stream"}})
     assert asyncio.run(_stream(_llm(cls))) == ["Hi"]
 
 
