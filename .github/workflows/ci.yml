@@ -18,15 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: pip install -e ".[all,dev]"
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Ruff
-        run: ruff check relay/ tests/ examples/
+        run: uv run --locked --extra dev ruff check relay/ tests/ examples/ .github/
 
   test: # newest Python and newest release of every dependency
     name: test
@@ -34,33 +29,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Install dependencies
-        run: pip install -e ".[all,dev]"
+      - name: Install the newest dependencies, not the locked ones
+        run: uv sync --upgrade --all-extras
 
       - name: Run tests
-        run: pytest tests/ -v
+        run: uv run --no-sync pytest tests/ -v
 
   test-oldest: # oldest Python and dependency versions that pyproject.toml allows
     name: test-oldest
     runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.11"
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Install dependencies
-        run: |
-          pip install uv
-          uv pip install --system --resolution lowest-direct -e ".[openai,anthropic,google,dev]"
+      - name: Install the oldest dependencies
+        run: uv sync --resolution lowest-direct --extra openai --extra anthropic --extra google --extra dev
 
       - name: Run tests
-        run: pytest tests/ -v
+        run: uv run --no-sync pytest tests/ -v
 
   build:
     name: build
@@ -68,15 +59,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      - name: Install build tooling
-        run: pip install build
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build wheel + sdist
-        run: python -m build
+        run: uv build
 
   models: # weekly or on demand only, so an outage of the catalogue never blocks a pull request
     name: models
@@ -85,15 +71,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-
-      - name: Install dependencies
-        run: pip install -e ".[openai,anthropic,google]"
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Check that the default models still exist
-        run: python .github/scripts/check_default_models.py
+        run: uv run --locked --extra openai --extra anthropic --extra google .github/scripts/check_default_models.py
 
   links:
     name: links
