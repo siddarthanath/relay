@@ -55,11 +55,10 @@ from relay.llm.schemas import LlmRequest, LlmMessage, Role
 # Arrange (LLM creation)
 llm = LlmProviderFactory.create(provider="google",
                                 api_key="AIza...",
-                                model_name="gemini-2.5-flash")
+                                model_name="gemini-3.5-flash-lite")
 request = LlmRequest(messages=[LlmMessage(role=Role.user, 
                                           content="Explain transformers in one paragraph.")
-                              ],
-                     temperature=0.7)
+                              ])
 # Act (LLM generation)
 response = await llm.generate(request)
 print(response.content)
@@ -76,8 +75,7 @@ registry = LlmProviderRegistry(env_file=".env")
 llm = registry.get("google")
 request  = LlmRequest(messages=[LlmMessage(role=Role.user, 
                                            content="Explain transformers in one paragraph.")
-                               ],
-                      temperature=0.7)
+                               ])
 # Act (LLM generation)
 response = await llm.generate(request)
 print(response.content)
@@ -94,11 +92,10 @@ from relay.llm.schemas import LlmRequest, LlmMessage, Role
 # Arrange (LLM creation)
 llm = LlmProviderFactory.create(provider="openai",
                                 api_key="sk-...",
-                                model_name="gpt-4o")
+                                model_name="gpt-6-luna")
 request = LlmRequest(messages=[LlmMessage(role=Role.user,
                                           content="Explain transformers in one paragraph.")
-                              ],
-                     temperature=0.7)
+                              ])
 # Act (LLM generation) — client is closed automatically on exit
 async with llm:
     response = await llm.generate(request)
@@ -137,7 +134,7 @@ request = LlmRequest(messages=[LlmMessage(role=Role.user,
 # Same request, different provider — no other changes needed
 llm = LlmProviderFactory.create(provider="anthropic", 
                                 api_key="sk-ant-...", 
-                                model_name="claude-sonnet-4-20250514")
+                                model_name="claude-sonnet-5-6")
 response = await llm.generate(request)
 ```
 
@@ -149,40 +146,48 @@ model id is namespaced, and `OPENROUTER_API_KEY` is picked up by the registry:
 ```python
 llm = LlmProviderFactory.create(provider="openrouter",
                                 api_key="sk-or-...",
-                                model_name="anthropic/claude-3.5-sonnet")
+                                model_name="anthropic/claude-sonnet-5.6")
 response = await llm.generate(request)
 ```
 
-### 7. Model tiers
+### 7. Choosing a model and effort
 
-Map a capability tier (single axis, by difficulty) — `light`, `standard`, `powerful` — to 
-a concrete model **per provider** (model ids stay yours, so they never go stale), then 
-fetch by tier. Route an easy task to `light` and a hard one to `powerful` without touching 
-call sites. `standard` is the default when no tier is passed:
+There are two separate choices: **which model** answers, and **how hard** it thinks.
 
 ```python
-from relay.llm import LlmProviderRegistry, ModelTier
+from relay.llm import Effort, LlmProviderRegistry, ModelTier
 
-registry = LlmProviderRegistry(
-    env_file=".env",
-    model_tiers={
-        "anthropic": {
-            ModelTier.light:    "claude-haiku-4-5",
-            ModelTier.standard: "claude-sonnet-4-5",
-            ModelTier.powerful: "claude-opus-4-6",
-        },
-        "google": {
-            ModelTier.light:    "gemini-2.5-flash",
-            ModelTier.standard: "gemini-2.5-flash",
-            ModelTier.powerful: "gemini-2.5-pro",
-        },
-    },
-)
+registry = LlmProviderRegistry(env_file=".env")
 
-light = registry.get("anthropic", ModelTier.light)       # easy tasks
-powerful = registry.get("google", ModelTier.powerful)    # hard tasks
-default = registry.get("anthropic")                       # → standard tier
+# Which model: by tier, or by exact name
+llm = registry.get("anthropic")                               # balanced (the default)
+llm = registry.get("anthropic", ModelTier.powerful)
+llm = registry.get("anthropic", model="claude-fable-5-2")     # any model the provider offers
+
+# How hard it thinks: none, low, medium or high
+request = LlmRequest(messages=[LlmMessage(role=Role.user, content="Prove that √2 is irrational.")],
+                     effort=Effort.high)
 ```
+
+Each tier has a default model:
+
+| Provider | `fast` | `balanced` | `powerful` |
+|---|---|---|---|
+| `anthropic` | `claude-haiku-5-5` | `claude-sonnet-5-6` | `claude-opus-5-6` |
+| `google` | `gemini-3.5-flash-lite` | `gemini-4-neon` | `gemini-4-carbon` |
+| `openai` | `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.3-astra` |
+| `openrouter` | `anthropic/claude-haiku-5.5` | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6` |
+
+These defaults change as providers release and retire models. To pin your own, override any
+tier; the rest keep their defaults:
+
+```python
+registry = LlmProviderRegistry(model_tiers={"openai": {ModelTier.fast: "gpt-6.1-terra"}})
+```
+
+Leave `effort` unset to use the model's own default. Not every model accepts every level: many
+cannot turn thinking off, so they reject `Effort.none` with a `BadRequestError`. Thinking
+counts towards `max_tokens` and is reported as `response.usage.thinking_tokens`.
 
 
 ## Interfaces

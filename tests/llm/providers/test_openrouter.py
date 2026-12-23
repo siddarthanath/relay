@@ -35,6 +35,7 @@ def _mock_generate_response(content="Hi there", model="openai/gpt-4o-mini", fini
     resp.usage.prompt_tokens = 10
     resp.usage.completion_tokens = 5
     resp.usage.total_tokens = 15
+    resp.usage.completion_tokens_details = None
     return resp
 
 

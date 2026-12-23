@@ -43,8 +43,7 @@ def _mock_generate_response(content="Hi there", model="claude-opus-4-6", stop_re
     resp.content = [MagicMock(type="text", text=content)]
     resp.model = model
     resp.stop_reason = stop_reason
-    resp.usage.input_tokens = 10
-    resp.usage.output_tokens = 5
+    resp.usage = anthropic.types.Usage(input_tokens=10, output_tokens=5)
     return resp
 
 
@@ -151,38 +150,33 @@ SCHEMA = {
 }
 
 
-def _mock_tool_response(tool_input, model="claude-opus-4-6", stop_reason="tool_use"):
-    resp = MagicMock()
-    block = MagicMock()
-    block.type = "tool_use"
-    block.input = tool_input
-    resp.content = [block]
-    resp.model = model
-    resp.stop_reason = stop_reason
-    resp.usage.input_tokens = 10
-    resp.usage.output_tokens = 5
-    return resp
-
-
 def _status_error(status: int) -> anthropic.APIStatusError:
     req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     return anthropic.APIStatusError("boom", response=httpx.Response(status, request=req), body=None)
 
 
 class TestSdkAnthropicStructuredOutput:
-    def test_schema_forces_tool_use(self):
-        llm = _llm()
-        kwargs = llm._payload(_request(structured_output_schema=SCHEMA))
-        assert kwargs["tool_choice"]["type"] == "tool"
-        assert kwargs["tools"][0]["input_schema"] == SCHEMA
+    def test_schema_sent_as_output_format(self):
+        kwargs = _llm()._payload(_request(structured_output_schema=SCHEMA))
+        assert kwargs["output_config"] == {"format": {"type": "json_schema", "schema": SCHEMA}}
+        assert "tool_choice" not in kwargs  # current Claude models reject a forced tool
 
-    def test_no_tools_without_schema(self):
-        llm = _llm()
-        assert "tools" not in llm._payload(_request())
+    def test_schema_closed_as_claude_requires(self):
+        open_schema = {name: value for name, value in SCHEMA.items() if name != "additionalProperties"}
+        kwargs = _llm()._payload(_request(structured_output_schema=open_schema))
+        assert kwargs["output_config"]["format"]["schema"]["additionalProperties"] is False
+        assert "additionalProperties" not in open_schema  # the caller's schema is untouched
+
+    def test_unsupported_schema_raises_bad_request(self):
+        with pytest.raises(BadRequestError):
+            _llm()._payload(_request(structured_output_schema={"type": "object", "properties": {"a": {}}}))
+
+    def test_no_output_config_without_schema_or_effort(self):
+        assert "output_config" not in _llm()._payload(_request())
 
     def test_structured_populated_and_validated(self):
         llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_tool_response({"score": 7}))
+        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response('{"score": 7}'))
         response = asyncio.run(llm._generate(_request(structured_output_schema=SCHEMA)))
         assert response.structured == {"score": 7}
         assert json.loads(response.content) == {"score": 7}
@@ -195,13 +189,13 @@ class TestSdkAnthropicStructuredOutput:
 
     def test_non_conforming_raises_bad_request(self):
         llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_tool_response({"score": "high"}))
+        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response('{"score": "high"}'))
         with pytest.raises(BadRequestError):
             asyncio.run(llm._generate(_request(structured_output_schema=SCHEMA)))
 
-    def test_missing_tool_block_raises_bad_request(self):
+    def test_non_json_raises_bad_request(self):
         llm = _llm()
-        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response())  # text only
+        llm._client.messages.create = AsyncMock(return_value=_mock_generate_response())
         with pytest.raises(BadRequestError):
             asyncio.run(llm._generate(_request(structured_output_schema=SCHEMA)))
 

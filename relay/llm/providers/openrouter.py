@@ -8,6 +8,7 @@ from openai import AsyncOpenAI
 # Private Library
 from relay.llm.base import BaseLlm, MAX_RETRIES
 from relay.llm.providers.openai import OpenAILlm
+from relay.llm.schemas import Effort
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -21,8 +22,8 @@ class OpenRouterLlm(OpenAILlm):
     identity differ from OpenAI; message conversion, structured output, streaming,
     retries and error mapping are all inherited.
 
-    ``model_name`` takes an OpenRouter-namespaced id, e.g. ``"openai/gpt-4o-mini"``,
-    ``"anthropic/claude-3.5-sonnet"`` or ``"google/gemini-flash-1.5"``.
+    ``model_name`` takes an OpenRouter-namespaced id, e.g. ``"openai/gpt-6-luna"``,
+    ``"anthropic/claude-sonnet-5.6"`` or ``"google/gemini-4-neon"``.
 
     Why a subclass and not just OpenAILlm with a different base_url: the two are the
     same on the wire, so nothing here is reimplemented. The thin subclass exists only
@@ -50,3 +51,8 @@ class OpenRouterLlm(OpenAILlm):
 
     def _create_client(self, api_key: str):
         return AsyncOpenAI(api_key=api_key, base_url=self._base_url, max_retries=MAX_RETRIES)
+
+    @staticmethod
+    def _effort_kwargs(effort: Effort) -> dict:
+        # OpenRouter's own field, which it translates per upstream model.
+        return {"extra_body": {"reasoning": {"effort": effort.value}}}

@@ -10,7 +10,8 @@ from google.genai import errors as genai_errors
 
 # Private Library
 from relay.llm.base import BaseLlm, MAX_RETRIES
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
+from relay.llm.schemas import Effort, LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
+from relay.llm.errors import BadRequestError
 from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -107,6 +108,13 @@ class GoogleLlm(BaseLlm):
             top_k=request.top_k,
             system_instruction=request.system_prompt,
         )
+        if request.effort is Effort.none:
+            # Gemini has no off switch; its lowest level still thinks (and bills for it).
+            raise BadRequestError("Gemini models cannot turn thinking off. Use Effort.low or leave effort unset.")
+        if request.effort is not None:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_level=types.ThinkingLevel[request.effort.name.upper()]
+            )
         if request.structured_output_schema is not None:
             # Gemini's native structured-output path: JSON mime type + schema.
             # response_schema accepts a JSON-schema dict (OpenAPI subset).
