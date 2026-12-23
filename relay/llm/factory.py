@@ -4,11 +4,8 @@
 from typing import Literal, get_args
 
 # Private Library
+from relay.llm import providers
 from relay.llm.base import BaseLlm
-from relay.llm.providers.anthropic import AnthropicLlm
-from relay.llm.providers.google import GoogleLlm
-from relay.llm.providers.openai import OpenAILlm
-from relay.llm.providers.openrouter import OpenRouterLlm
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -21,11 +18,13 @@ SUPPORTED_PROVIDERS: tuple[str, ...] = get_args(LlmModelProviderTypes)
 class LlmProviderFactory:
     """Factory for creating LLM provider instances."""
 
-    _PROVIDER_REGISTRY: dict[str, type[BaseLlm]] = {
-        "anthropic": AnthropicLlm,
-        "google": GoogleLlm,
-        "openai": OpenAILlm,
-        "openrouter": OpenRouterLlm,
+    # Built-in providers are held by class name and imported on first use, so that an SDK
+    # is only needed for the providers in use.
+    _PROVIDER_REGISTRY: dict[str, type[BaseLlm] | str] = {
+        "anthropic": "AnthropicLlm",
+        "google": "GoogleLlm",
+        "openai": "OpenAILlm",
+        "openrouter": "OpenRouterLlm",
     }
 
     @classmethod
@@ -46,13 +45,16 @@ class LlmProviderFactory:
             Initialised LLM provider instance.
 
         Raises:
-            ValueError: If the provider is not supported
+            ValueError:  If the provider is not supported
+            ImportError: If the provider's SDK is not installed
 
         """
         if provider not in cls._PROVIDER_REGISTRY:
             raise ValueError(f"Unsupported provider: '{provider}'")
 
         provider_class = cls._PROVIDER_REGISTRY[provider]
+        if isinstance(provider_class, str):
+            provider_class = getattr(providers, provider_class)
         return provider_class(api_key=api_key, model_name=model_name)
 
     @classmethod
