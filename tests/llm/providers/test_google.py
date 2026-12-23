@@ -251,18 +251,6 @@ class TestSdkGoogleErrorMapping:
             asyncio.run(llm._generate(_request()))
 
 
-class TestSdkGoogleRetry:
-    def test_retries_then_succeeds(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(
-            side_effect=[genai_errors.APIError(503, {}, None), _mock_generate_response(text="ok")]
-        )
-        with patch("relay.llm.base.asyncio.sleep", new=AsyncMock()):
-            response = asyncio.run(llm.generate(_request()))
-        assert response.content == "ok"
-        assert llm._client.aio.models.generate_content.call_count == 2
-
-
 class TestSdkGoogleStream:
     def test_yields_text_chunks(self):
         llm = _llm()
@@ -282,19 +270,6 @@ class TestSdkGoogleStream:
 
         chunks = asyncio.run(_collect(llm._stream(_request())))
         assert chunks == ["Hello", " world"]
-
-
-class TestSdkGoogleListModels:
-    def test_returns_sorted_model_names(self):
-        llm = _llm()
-        m1, m2 = MagicMock(), MagicMock()
-        m1.name = "models/gemini-2.0-flash"
-        m2.name = "models/gemini-1.5-pro"
-        llm._client.aio.models.list = AsyncMock(return_value=[m1, m2])
-
-        models = asyncio.run(llm.list_models())
-        # Also asserts the "models/" prefix is stripped.
-        assert models == sorted(["gemini-2.0-flash", "gemini-1.5-pro"])
 
 
 # Regression: usage parsing must survive thinking models (None counts) and split thinking out.

@@ -9,7 +9,7 @@ import openai
 from openai import AsyncOpenAI
 
 # Private Library
-from relay.llm.base import BaseLlm, STRUCTURED_OUTPUT_NAME
+from relay.llm.base import BaseLlm, MAX_RETRIES, STRUCTURED_OUTPUT_NAME
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, ImagePart
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -21,11 +21,14 @@ class OpenAILlm(BaseLlm):
     _STATUS_ERRORS = (openai.APIStatusError,)
     _CONNECTION_ERRORS = (openai.APIConnectionError,)
 
+    # OpenAI deprecated max_tokens, and its reasoning models reject it outright.
+    _MAX_TOKENS_PARAM = "max_completion_tokens"
+
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("openai", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return AsyncOpenAI(api_key=api_key)
+        return AsyncOpenAI(api_key=api_key, max_retries=MAX_RETRIES)
 
     async def _call(self, request: LlmRequest):
         return await self._client.chat.completions.create(**self._payload(request))
@@ -33,12 +36,13 @@ class OpenAILlm(BaseLlm):
     async def _raw_stream(self, request: LlmRequest) -> AsyncIterator[str]:
         stream = await self._client.chat.completions.create(**self._payload(request), stream=True)
         async for chunk in stream:
-            delta = chunk.choices[0].delta.content
-            if delta:
-                yield delta
+            # Some chunks (usage, keep-alives) carry no choices.
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
 
     def _to_response(self, raw, request: LlmRequest) -> LlmResponse:
-        content = raw.choices[0].message.content
+        # None when the model emits no visible text (e.g. the budget went on reasoning).
+        content = raw.choices[0].message.content or ""
         structured = None
         if request.structured_output_schema is not None:
             # json_schema response_format returns the JSON as the message content.
@@ -69,6 +73,7 @@ class OpenAILlm(BaseLlm):
             **self._base_kwargs(request),
             "messages": self._build_messages(request),
         }
+        kwargs[self._MAX_TOKENS_PARAM] = kwargs.pop("max_tokens")
         if request.top_p is not None:
             kwargs["top_p"] = request.top_p
         if request.frequency_penalty is not None:
@@ -77,7 +82,7 @@ class OpenAILlm(BaseLlm):
             kwargs["presence_penalty"] = request.presence_penalty
         if request.structured_output_schema is not None:
             # OpenAI's json_schema response_format. strict is left off so arbitrary
-            # marking schemas (which may not set additionalProperties/required) are
+            # caller schemas (which may not set additionalProperties/required) are
             # accepted; Relay validates the response with jsonschema regardless.
             kwargs["response_format"] = {
                 "type": "json_schema",
@@ -117,6 +122,5 @@ class OpenAILlm(BaseLlm):
                 parts.append({"type": "text", "text": part.text})
         return parts
 
-    async def list_models(self) -> list[str]:
-        models = await self._client.models.list()
-        return sorted([m.id for m in models.data])
+    async def _list_models(self) -> list[str]:
+        return [m.id async for m in self._client.models.list()]

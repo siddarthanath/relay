@@ -75,7 +75,7 @@ class TestLlmProviderFactory:
             async def _raw_stream(self, request): ...
             def _to_response(self, raw, request): ...
             def _convert_messages(self, messages): return []
-            def list_models(self): return []
+            async def _list_models(self): return []
 
         LlmProviderFactory.register_provider("custom", DummyLlm)
         llm = LlmProviderFactory.create("custom", "fake-key")
@@ -99,7 +99,7 @@ class TestLlmProviderFactory:
             async def _raw_stream(self, request): ...
             def _to_response(self, raw, request): ...
             def _convert_messages(self, messages): return []
-            def list_models(self): return []
+            async def _list_models(self): return []
 
         LlmProviderFactory.register_provider("anthropic", ReplacementLlm)
         llm = LlmProviderFactory.create("anthropic", "fake-key")

@@ -241,18 +241,6 @@ class TestSdkOpenAIErrorMapping:
             asyncio.run(llm._generate(_request()))
 
 
-class TestSdkOpenAIRetry:
-    def test_retries_then_succeeds(self):
-        llm = _llm()
-        llm._client.chat.completions.create = AsyncMock(
-            side_effect=[_status_error(429), _mock_generate_response(content="ok")]
-        )
-        with patch("relay.llm.base.asyncio.sleep", new=AsyncMock()):
-            response = asyncio.run(llm.generate(_request()))
-        assert response.content == "ok"
-        assert llm._client.chat.completions.create.call_count == 2
-
-
 class TestSdkOpenAIStream:
     def test_yields_delta_content(self):
         llm = _llm()
@@ -279,15 +267,3 @@ class TestSdkOpenAIStream:
 
         chunks = asyncio.run(_collect(llm._stream(_request())))
         assert chunks == ["Hello"]
-
-
-class TestSdkOpenAIListModels:
-    def test_returns_sorted_model_ids(self):
-        llm = _llm()
-        m1, m2 = MagicMock(id="gpt-4o"), MagicMock(id="gpt-3.5-turbo")
-        mock_result = MagicMock()
-        mock_result.data = [m1, m2]
-        llm._client.models.list = AsyncMock(return_value=mock_result)
-
-        models = asyncio.run(llm.list_models())
-        assert models == sorted(["gpt-4o", "gpt-3.5-turbo"])

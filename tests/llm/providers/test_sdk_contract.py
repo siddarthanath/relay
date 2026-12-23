@@ -1,0 +1,206 @@
+# ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
+
+# Standard Library
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+# Third Party Library
+import httpx
+import pytest
+
+# Private Library
+from relay.llm import AnthropicLlm, GoogleLlm, LlmMessage, LlmRequest, OpenAILlm, OpenRouterLlm, Role
+from relay.llm.base import MAX_RETRIES
+from relay.llm.errors import AuthError, RateLimitError
+from relay.llm.schemas import DEFAULT_MAX_TOKENS
+
+# ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
+# These tests run the real SDK clients and fake only the network, so they catch any mismatch
+# between Relay and an SDK (method names, retries, paging) that a mocked client would accept.
+
+PROVIDERS = [OpenAILlm, OpenRouterLlm, AnthropicLlm, GoogleLlm]
+OPENAI_LIKE = [OpenAILlm, OpenRouterLlm]
+
+
+@pytest.fixture
+def network(monkeypatch):
+    """Answer every httpx request with ``network.reply`` and record it in ``network.requests``."""
+    net = SimpleNamespace(requests=[], reply=None)
+
+    async def handle(_transport, request):
+        await request.aread()
+        net.requests.append(request)
+        return net.reply(request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())  # no real retry delays
+    return net
+
+
+def _llm(cls):
+    return cls(api_key="fake-key", model_name="some-model")
+
+
+def _request(**kwargs) -> LlmRequest:
+    return LlmRequest(messages=[LlmMessage(role=Role.user, content="Hello")], **kwargs)
+
+
+def _error(status):
+    body = {"error": {"message": "boom", "code": status, "status": "X"}}
+    return lambda _request: httpx.Response(status, json=body, headers={"retry-after-ms": "1"})
+
+
+def _success(cls, text="Hi"):
+    """A minimal success in the provider's wire format; ``text=None`` means no visible output."""
+    if cls in OPENAI_LIKE:
+        body = {
+            "id": "1", "object": "chat.completion", "created": 1, "model": "some-model",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
+        }
+    elif cls is AnthropicLlm:
+        thinking = {"type": "thinking", "thinking": "hmm", "signature": "s"}
+        body = {
+            "id": "1", "type": "message", "role": "assistant", "model": "some-model", "stop_reason": "end_turn",
+            "content": [thinking] + ([{"type": "text", "text": text}] if text else []),
+            "usage": {"input_tokens": 1, "output_tokens": 2},
+        }
+    else:
+        parts = [{"text": text}] if text else []
+        body = {
+            "candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": parts}}],
+            "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 2, "totalTokenCount": 3},
+        }
+    return lambda _request: httpx.Response(200, json=body)
+
+
+async def _stream(llm):
+    return [chunk async for chunk in await llm.generate(_request(), stream=True)]
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
+class TestGenerate:
+    def test_success(self, cls, network):
+        network.reply = _success(cls)
+        response = asyncio.run(_llm(cls).generate(_request()))
+        assert response.content == "Hi"
+        assert response.usage.total_tokens == 3
+
+    def test_no_visible_text_is_empty_string(self, cls, network):
+        network.reply = _success(cls, text=None)
+        assert asyncio.run(_llm(cls).generate(_request())).content == ""
+
+    def test_temperature_sent_only_when_set(self, cls, network):
+        network.reply = _success(cls)
+        llm = _llm(cls)
+
+        async def _run():
+            await llm.generate(_request())
+            await llm.generate(_request(temperature=0.0))
+
+        asyncio.run(_run())
+        default, explicit = (r.content.decode() for r in network.requests)
+        assert "temperature" not in default
+        assert "temperature" in explicit
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
+class TestRetries:
+    def test_gives_up_after_max_retries(self, cls, network):
+        network.reply = _error(429)
+        with pytest.raises(RateLimitError):
+            asyncio.run(_llm(cls).generate(_request()))
+        assert len(network.requests) == 1 + MAX_RETRIES
+
+    def test_recovers_after_a_failure(self, cls, network):
+        network.reply = lambda r: (_error(503) if len(network.requests) == 1 else _success(cls))(r)
+        assert asyncio.run(_llm(cls).generate(_request())).content == "Hi"
+
+    def test_stream_is_retried_and_error_mapped(self, cls, network):
+        network.reply = _error(429)
+        with pytest.raises(RateLimitError):
+            asyncio.run(_stream(_llm(cls)))
+        assert len(network.requests) == 1 + MAX_RETRIES
+
+    def test_auth_error_not_retried(self, cls, network):
+        network.reply = _error(401)
+        with pytest.raises(AuthError):
+            asyncio.run(_llm(cls).generate(_request()))
+        assert len(network.requests) == 1
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
+class TestContextManager:
+    def test_closes_client(self, cls, network):
+        network.reply = _success(cls)
+        llm = _llm(cls)
+
+        async def _run():
+            async with llm as entered:
+                assert entered is llm
+                await llm.generate(_request())
+            with pytest.raises(Exception):
+                await llm.generate(_request())
+
+        asyncio.run(_run())
+        assert len(network.requests) == 1  # nothing reached the network after close
+
+    def test_does_not_swallow_exceptions(self, cls, network):
+        async def _run():
+            async with _llm(cls):
+                raise ValueError("caller bug")
+
+        with pytest.raises(ValueError, match="caller bug"):
+            asyncio.run(_run())
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
+class TestListModels:
+    def test_sorted_across_pages(self, cls, network):
+        def reply(_request):
+            first = len(network.requests) == 1
+            if cls in OPENAI_LIKE:  # not paged
+                models = [{"id": i, "object": "model", "created": 1, "owned_by": "x"} for i in ("b", "a")]
+                body = {"object": "list", "data": models}
+            elif cls is AnthropicLlm:
+                model_id = "b" if first else "a"
+                model = {"id": model_id, "type": "model", "display_name": "x", "created_at": "2025-01-01T00:00:00Z"}
+                body = {"data": [model], "has_more": first, "first_id": model_id, "last_id": model_id}
+            else:
+                body = {"models": [{"name": "models/b" if first else "models/a"}]}
+                if first:
+                    body["nextPageToken"] = "next"
+            return httpx.Response(200, json=body)
+
+        network.reply = reply
+        assert asyncio.run(_llm(cls).list_models()) == ["a", "b"]
+
+    def test_errors_are_mapped(self, cls, network):
+        network.reply = _error(401)
+        with pytest.raises(AuthError):
+            asyncio.run(_llm(cls).list_models())
+
+
+@pytest.mark.parametrize("cls", OPENAI_LIKE)
+def test_stream_skips_chunks_without_choices(cls, network):
+    def chunk(choices):
+        body = {"id": "1", "object": "chat.completion.chunk", "created": 1, "model": "m", "choices": choices}
+        return f"data: {json.dumps(body)}\n\n"
+
+    text = chunk([{"index": 0, "delta": {"content": "Hi"}}]) + chunk([]) + "data: [DONE]\n\n"
+    network.reply = lambda _r: httpx.Response(200, text=text, headers={"content-type": "text/event-stream"})
+    assert asyncio.run(_stream(_llm(cls))) == ["Hi"]
+
+
+@pytest.mark.parametrize(("cls", "sent", "absent"), [
+    (OpenAILlm, "max_completion_tokens", "max_tokens"),
+    (OpenRouterLlm, "max_tokens", "max_completion_tokens"),
+])
+def test_output_cap_parameter_name(cls, sent, absent, network):
+    network.reply = _success(cls)
+    asyncio.run(_llm(cls).generate(_request()))
+    body = json.loads(network.requests[0].content)
+    assert body[sent] == DEFAULT_MAX_TOKENS
+    assert absent not in body

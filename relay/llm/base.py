@@ -1,9 +1,7 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
-import asyncio
 import json
-import random
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import contextmanager
@@ -26,13 +24,10 @@ from relay.llm.errors import (
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
-# Errors on which a retry may succeed. Auth/BadRequest are deterministic failures and are never retried.
-RETRYABLE_ERRORS = (RateLimitError, OverloadedError, TimeoutError)
-
-# Retry policy: a couple of attempts with exponential backoff + jitter, capped.
-_MAX_ATTEMPTS = 3
-_BASE_DELAY = 0.5
-_MAX_DELAY = 8.0
+# Retries after the first attempt, for every provider. The SDKs do the retrying (they honour
+# Retry-After and also cover streams and model listing), so Relay must not add its own loop:
+# the two would multiply.
+MAX_RETRIES = 2
 
 # Canonical name for the structured-output artifact: the forced tool (Anthropic) and the
 # json_schema response format (OpenAI). One constant so the providers never drift apart.
@@ -46,8 +41,8 @@ class BaseLlm(ABC):
     ``async with`` context manager, and the ``model_provider`` / ``model_name`` attributes.
     Everything else is a protected template-method hook that a concrete provider fills in
     (``_create_client``, ``_payload``, ``_call``, ``_raw_stream``, ``_to_response``,
-    ``_convert_messages``, ``_content_parts``). The orchestration here — retries, error
-    mapping, and the generate/stream flow — is identical for every provider.
+    ``_convert_messages``, ``_list_models``). The orchestration here — error mapping and the
+    generate/stream flow — is identical for every provider.
     """
 
     # SDK exception types each provider maps onto Relay's typed errors; overridden per provider.
@@ -67,8 +62,7 @@ class BaseLlm(ABC):
         return self
 
     async def __aexit__(self, _exc_type, _exc_val, _exc_tb) -> bool:
-        if hasattr(self._client, "aclose"):
-            await self._client.aclose()
+        await self._close_client()
         return False
 
     @overload
@@ -90,30 +84,18 @@ class BaseLlm(ABC):
         Raises:
             RelayError: Typed, provider-agnostic errors (rate limit, auth, etc.).
         """
-        return self._stream(request) if stream else await self._generate_with_retries(request)
+        return self._stream(request) if stream else await self._generate(request)
 
-    @abstractmethod
     async def list_models(self) -> list[str]:
-        """Return the provider's available model ids, sorted."""
-        raise NotImplementedError("Subclasses must implement this method")
+        """Return the provider's available model ids, sorted.
+
+        Raises:
+            RelayError: Typed, provider-agnostic errors (rate limit, auth, etc.).
+        """
+        with self._errors():
+            return sorted(await self._list_models())
 
     # ───────────────────────────── Orchestration (shared) ───────────────────────────── #
-
-    async def _generate_with_retries(self, request: LlmRequest) -> LlmResponse:
-        """Run the non-streaming generate with exponential backoff + jitter on retryable errors."""
-        last_error: RelayError | None = None
-        for attempt in range(_MAX_ATTEMPTS):
-            try:
-                return await self._generate(request)
-            except RETRYABLE_ERRORS as e:
-                last_error = e
-                if attempt == _MAX_ATTEMPTS - 1:
-                    raise
-                delay = min(_MAX_DELAY, _BASE_DELAY * (2 ** attempt)) + random.uniform(0, 0.25)
-                await asyncio.sleep(delay)
-        # Loop always returns or raises; this satisfies type-checkers.
-        assert last_error is not None
-        raise last_error
 
     async def _generate(self, request: LlmRequest) -> LlmResponse:
         """One non-streaming call: SDK request → typed LlmResponse (errors mapped)."""
@@ -149,11 +131,11 @@ class BaseLlm(ABC):
 
     def _base_kwargs(self, request: LlmRequest) -> dict:
         """Common generation parameters shared across all providers."""
-        return {
-            "model": self.model_name,
-            "temperature": request.temperature,
-            "max_tokens":  request.max_tokens,
-        }
+        kwargs = {"model": self.model_name, "max_tokens": request.max_tokens}
+        # Sent only when set: some reasoning models reject any explicit temperature.
+        if request.temperature is not None:
+            kwargs["temperature"] = request.temperature
+        return kwargs
 
     # ───────────────────────────── Shared multimodal / structured helpers ───────────────────────────── #
 
@@ -217,6 +199,10 @@ class BaseLlm(ABC):
         """Create and return the provider-specific SDK client."""
         raise NotImplementedError("Subclasses must implement this method")
 
+    async def _close_client(self) -> None:
+        """Release the SDK client's connections (overridden where the SDK differs)."""
+        await self._client.close()
+
     @abstractmethod
     def _payload(self, request: LlmRequest):
         """Build the provider-shaped request (kwargs dict or config object)."""
@@ -241,4 +227,9 @@ class BaseLlm(ABC):
     @abstractmethod
     def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
         """Convert Relay messages into the provider's message shape."""
+        raise NotImplementedError("Subclasses must implement this method")
+
+    @abstractmethod
+    async def _list_models(self) -> list[str]:
+        """Fetch every available model id from the provider (any order)."""
         raise NotImplementedError("Subclasses must implement this method")

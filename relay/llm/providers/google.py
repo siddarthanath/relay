@@ -10,7 +10,7 @@ from google.genai import types
 from google.genai import errors as genai_errors
 
 # Private Library
-from relay.llm.base import BaseLlm
+from relay.llm.base import BaseLlm, MAX_RETRIES
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -29,7 +29,14 @@ class GoogleLlm(BaseLlm):
         super().__init__("google", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return genai.Client(api_key=api_key)
+        # genai does not retry unless asked, and counts attempts rather than retries.
+        retry = types.HttpRetryOptions(attempts=MAX_RETRIES + 1)
+        return genai.Client(api_key=api_key, http_options=types.HttpOptions(retry_options=retry))
+
+    async def _close_client(self) -> None:
+        # genai holds separate async and sync clients; closing one leaves the other open.
+        await self._client.aio.aclose()
+        self._client.close()
 
     def _status_code(self, exc: Exception) -> int | None:
         # google-genai exposes the HTTP status on `.code` rather than `.status_code`.
@@ -94,7 +101,7 @@ class GoogleLlm(BaseLlm):
     def _payload(self, request: LlmRequest) -> types.GenerateContentConfig:
         base = self._base_kwargs(request)
         config_kwargs = dict(
-            temperature=base["temperature"],
+            temperature=base.get("temperature"),
             max_output_tokens=base["max_tokens"],
             top_p=request.top_p,
             top_k=request.top_k,
@@ -128,6 +135,5 @@ class GoogleLlm(BaseLlm):
                 parts.append({"text": part.text})
         return parts
 
-    async def list_models(self) -> list[str]:
-        models = await self._client.aio.models.list()
-        return sorted([m.name.replace("models/", "") for m in models])
+    async def _list_models(self) -> list[str]:
+        return [m.name.removeprefix("models/") async for m in await self._client.aio.models.list()]

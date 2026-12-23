@@ -6,7 +6,7 @@
 from openai import AsyncOpenAI
 
 # Private Library
-from relay.llm.base import BaseLlm
+from relay.llm.base import BaseLlm, MAX_RETRIES
 from relay.llm.providers.openai import OpenAILlm
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -33,6 +33,9 @@ class OpenRouterLlm(OpenAILlm):
 
     DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
+    # OpenRouter's own name for the output cap, translated per upstream model.
+    _MAX_TOKENS_PARAM = "max_tokens"
+
     def __init__(
         self,
         api_key: str,
@@ -46,4 +49,4 @@ class OpenRouterLlm(OpenAILlm):
         BaseLlm.__init__(self, "openrouter", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return AsyncOpenAI(api_key=api_key, base_url=self._base_url)
+        return AsyncOpenAI(api_key=api_key, base_url=self._base_url, max_retries=MAX_RETRIES)
