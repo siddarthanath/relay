@@ -14,7 +14,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 # Private Library
-from relay.llm import AnthropicLlm, Effort, GoogleLlm, LlmMessage, LlmRequest, OpenAILlm, OpenRouterLlm, Role
+from relay.llm import (
+    AnthropicLlm, Effort, GoogleLlm, LlmMessage, LlmProviderRegistry, LlmRequest, OpenAILlm, OpenRouterLlm, Role,
+)
 from relay.llm.base import MAX_RETRIES
 from relay.llm.errors import AuthError, BadRequestError, ProviderError, RateLimitError, TimeoutError
 from relay.llm.schemas import DEFAULT_MAX_TOKENS
@@ -191,6 +193,34 @@ class TestContextManager:
 
         with pytest.raises(ValueError, match="caller bug"):
             asyncio.run(_run())
+
+    def test_stays_open_until_the_last_user_leaves(self, cls, network):
+        network.reply = _success(cls)
+        llm = _llm(cls)
+
+        async def _run():
+            async with llm:
+                async with llm:
+                    pass
+                assert (await llm.generate(_request())).content == "Hi"
+            assert llm.closed
+
+        asyncio.run(_run())
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter", "anthropic", "google"])
+def test_registry_replaces_a_closed_client(provider, network, monkeypatch):
+    monkeypatch.setenv(f"{provider.upper()}_API_KEY", "fake-key")
+    registry = LlmProviderRegistry()
+    network.reply = _success(type(registry.get(provider)))
+
+    async def _run():
+        for _ in range(2):
+            async with registry.get(provider) as llm:
+                assert registry.get(provider) is llm  # still shared while open
+                assert (await llm.generate(_request())).content == "Hi"
+
+    asyncio.run(_run())
 
 
 @pytest.mark.parametrize("cls", PROVIDERS)
