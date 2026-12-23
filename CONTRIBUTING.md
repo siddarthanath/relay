@@ -17,6 +17,24 @@ uv lock --upgrade                       # move the locked dependencies to their 
 
 Commit subjects use `type: message`, for example `fix: close the client on exit`. CI runs lint, tests (oldest and newest supported dependencies), a build, a link check and a secret scan on every pull request.
 
+## Live tests
+
+The normal tests never touch the network. A separate set calls the real provider APIs, and is worth running before a release or after changing a provider:
+
+```bash
+uv run pytest -m live                   # every provider that has a key
+uv run pytest -m live -k anthropic      # one provider
+```
+
+Put the keys in a `.env` file in the repo root (git ignores it). Providers without a key are skipped. The calls are billed to your accounts, and the prompts are short to keep that small.
+
+```text
+ANTHROPIC_API_KEY=...
+GOOGLE_API_KEY=...
+OPENAI_API_KEY=...
+OPENROUTER_API_KEY=...
+```
+
 ## Releasing
 
 1. Run `uv version --bump minor` (or `patch`), which updates `pyproject.toml` and `uv.lock`.
