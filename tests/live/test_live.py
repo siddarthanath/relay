@@ -43,9 +43,8 @@ pytestmark = [pytest.mark.live, pytest.mark.parametrize("provider", SUPPORTED_PR
 
 ENV_FILE = Path(__file__).parents[2] / ".env"
 
-# OpenRouter's own router to its free models. The paid models behind OpenRouter's tiers are the
-# same ones the other providers' tests call directly.
-MODEL_TIERS = {"openrouter": dict.fromkeys(ModelTier, "openrouter/free")}
+# OpenRouter's own router to its free models.
+MODEL_TIERS = {"openrouter": {ModelTier.fast: "openrouter/free"}}
 
 CITY_SCHEMA = {
     "type": "object",
@@ -68,10 +67,10 @@ def registry() -> LlmProviderRegistry:
 
 @pytest.fixture
 def get_llm(registry, provider):
-    """Return a function that opens the provider's model for a tier."""
+    """Return a function that opens the provider's fast model, which is its cheapest default."""
     if provider not in registry.available:
         pytest.skip(f"no API key for {provider}")
-    return lambda tier=ModelTier.fast: registry.get(provider, tier)
+    return lambda: registry.get(provider, ModelTier.fast)
 
 
 def _ask(content, **kwargs) -> LlmRequest:
@@ -98,9 +97,8 @@ def _red_png(size: int = 64) -> str:
     return base64.b64encode(png).decode()
 
 
-@pytest.mark.parametrize("tier", ModelTier)
-def test_every_tier_answers_and_reports_usage(get_llm, tier):
-    response = _generate(get_llm(tier), _ask("What is the capital of France? Answer in one word."))
+def test_reply_and_usage(get_llm):
+    response = _generate(get_llm(), _ask("What is the capital of France? Answer in one word."))
     assert "paris" in response.content.lower()
     usage = response.usage
     assert usage.prompt_tokens > 0 and usage.completion_tokens > 0
@@ -157,6 +155,7 @@ def test_image(get_llm):
 
 
 def test_default_models_are_listed(get_llm, provider):
+    # Covers the dearer tiers without paying for a call to them.
     async def _run():
         async with get_llm() as llm:
             return await llm.list_models()
