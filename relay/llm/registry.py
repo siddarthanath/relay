@@ -49,8 +49,8 @@ class LlmProviderRegistry:
                          list_models() on the instance to discover available models).
             model_tiers: Optional mapping of provider → {tier → model name}, letting a
                          caller select a model by capability rather than by name, e.g.
-                         {"anthropic": {ModelTier.cheap: "claude-haiku-4-5",
-                                        ModelTier.premium: "claude-opus-4-6"}}.
+                         {"anthropic": {ModelTier.light: "claude-haiku-4-5",
+                                        ModelTier.powerful: "claude-opus-4-6"}}.
                          Model ids are caller-supplied (never hardcoded here) so they do
                          not go stale. Each (provider, tier) is pre-instantiated when the
                          provider's API key is present; fetch one with get(provider, tier).

@@ -117,8 +117,8 @@ class TestLlmRequest:
         assert len(r.messages) == 1
         assert r.messages[0].role == Role.user
 
-    def test_default_temperature(self):
-        assert _request().temperature == 0.7
+    def test_default_temperature_is_left_to_the_model(self):
+        assert _request().temperature is None
 
     def test_default_max_tokens(self):
         # max_tokens is always bounded so worst-case cost is known pre-call.

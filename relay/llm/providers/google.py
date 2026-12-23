@@ -4,32 +4,39 @@
 from collections.abc import AsyncIterator
 
 # Third Party Library
-import httpx
 from google import genai
 from google.genai import types
 from google.genai import errors as genai_errors
 
 # Private Library
-from relay.llm.base import BaseLlm
+from relay.llm.base import BaseLlm, MAX_RETRIES
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
+from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class GoogleLlm(BaseLlm):
     """Google Gemini LLM provider implementation."""
 
-    _TIMEOUT_ERRORS = (httpx.TimeoutException,)
+    _TIMEOUT_ERRORS = HTTP_TIMEOUT_ERRORS
     _STATUS_ERRORS = (genai_errors.APIError,)
     # genai's APIError only covers responses it received; a transport failure (host
-    # unreachable) surfaces as a raw httpx error. Timeout is a TransportError subclass but
+    # unreachable) surfaces as a raw HTTP-library error. Timeout is a TransportError subclass but
     # is matched first in _errors(), so the rest map to ProviderError like the other providers.
-    _CONNECTION_ERRORS = (httpx.TransportError,)
+    _CONNECTION_ERRORS = HTTP_CONNECTION_ERRORS
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("google", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return genai.Client(api_key=api_key)
+        # genai does not retry unless asked, and counts attempts rather than retries.
+        retry = types.HttpRetryOptions(attempts=MAX_RETRIES + 1)
+        return genai.Client(api_key=api_key, http_options=types.HttpOptions(retry_options=retry))
+
+    async def _close_client(self) -> None:
+        # genai holds separate async and sync clients; closing one leaves the other open.
+        await self._client.aio.aclose()
+        self._client.close()
 
     def _status_code(self, exc: Exception) -> int | None:
         # google-genai exposes the HTTP status on `.code` rather than `.status_code`.
@@ -94,7 +101,7 @@ class GoogleLlm(BaseLlm):
     def _payload(self, request: LlmRequest) -> types.GenerateContentConfig:
         base = self._base_kwargs(request)
         config_kwargs = dict(
-            temperature=base["temperature"],
+            temperature=base.get("temperature"),
             max_output_tokens=base["max_tokens"],
             top_p=request.top_p,
             top_k=request.top_k,
@@ -128,6 +135,5 @@ class GoogleLlm(BaseLlm):
                 parts.append({"text": part.text})
         return parts
 
-    async def list_models(self) -> list[str]:
-        models = await self._client.aio.models.list()
-        return sorted([m.name.replace("models/", "") for m in models])
+    async def _list_models(self) -> list[str]:
+        return [m.name.removeprefix("models/") async for m in await self._client.aio.models.list()]

@@ -5,29 +5,29 @@ import json
 from collections.abc import AsyncIterator
 
 # Third Party Library
-import httpx
 import anthropic
 from anthropic import AsyncAnthropic
 
 # Private Library
-from relay.llm.base import BaseLlm, STRUCTURED_OUTPUT_NAME
+from relay.llm.base import BaseLlm, MAX_RETRIES, STRUCTURED_OUTPUT_NAME
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 from relay.llm.errors import BadRequestError
+from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
 class AnthropicLlm(BaseLlm):
     """Anthropic Claude LLM provider implementation."""
 
-    _TIMEOUT_ERRORS = (anthropic.APITimeoutError, httpx.TimeoutException)
+    _TIMEOUT_ERRORS = (anthropic.APITimeoutError, *HTTP_TIMEOUT_ERRORS)
     _STATUS_ERRORS = (anthropic.APIStatusError,)
-    _CONNECTION_ERRORS = (anthropic.APIConnectionError,)
+    _CONNECTION_ERRORS = (anthropic.APIConnectionError, *HTTP_CONNECTION_ERRORS)
 
     def __init__(self, api_key: str, model_name: str | None = None) -> None:
         super().__init__("anthropic", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return AsyncAnthropic(api_key=api_key)
+        return AsyncAnthropic(api_key=api_key, max_retries=MAX_RETRIES)
 
     async def _call(self, request: LlmRequest):
         return await self._client.messages.create(**self._payload(request))
@@ -45,7 +45,8 @@ class AnthropicLlm(BaseLlm):
             structured = self._validate_structured(tool_input, request.structured_output_schema)
             content = json.dumps(tool_input)
         else:
-            content = raw.content[0].text
+            # Text is not always the first block, and there may be none (e.g. budget exhausted).
+            content = "".join(block.text for block in raw.content if block.type == "text")
         return LlmResponse(
             content=content,
             model=raw.model,
@@ -83,10 +84,13 @@ class AnthropicLlm(BaseLlm):
         }
         if request.system_prompt:
             kwargs["system"] = request.system_prompt
-        if request.top_p is not None:
-            kwargs["top_p"] = request.top_p
-        if request.top_k is not None:
-            kwargs["top_k"] = request.top_k
+        # Newer SDKs dropped the sampling arguments, though some models still accept them, so
+        # they go in the request body. A model that does not accept them answers with a 400.
+        kwargs.pop("temperature", None)
+        sampling = {"temperature": request.temperature, "top_p": request.top_p, "top_k": request.top_k}
+        sampling = {name: value for name, value in sampling.items() if value is not None}
+        if sampling:
+            kwargs["extra_body"] = sampling
         if request.structured_output_schema is not None:
             # Anthropic has no JSON-schema response mode, so we force a single tool call
             # whose input_schema *is* the requested schema and read the tool input back.
@@ -125,13 +129,5 @@ class AnthropicLlm(BaseLlm):
                 blocks.append({"type": "text", "text": part.text})
         return blocks
 
-    async def list_models(self) -> list[str]:
-        # Anthropic's SDK has no official model-listing method yet, so fall back to a
-        # direct httpx call against the /v1/models endpoint.
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                "https://api.anthropic.com/v1/models",
-                headers={"x-api-key": self._client.api_key, "anthropic-version": "2023-06-01"},
-            )
-            response.raise_for_status()
-            return [m["id"] for m in response.json()["data"]]
+    async def _list_models(self) -> list[str]:
+        return [m.id async for m in self._client.models.list()]

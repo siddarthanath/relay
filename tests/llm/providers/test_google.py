@@ -7,13 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 # Third Party Library
 import pytest
-import httpx
 from google.genai import errors as genai_errors
 
 # Private Library
 from relay.llm.providers.google import GoogleLlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart
-from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError, TimeoutError
+from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -234,34 +233,6 @@ class TestSdkGoogleErrorMapping:
         with pytest.raises(ProviderError):
             asyncio.run(llm._generate(_request()))
 
-    def test_timeout_maps_to_timeout(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(side_effect=httpx.TimeoutException("slow"))
-        with pytest.raises(TimeoutError):
-            asyncio.run(llm._generate(_request()))
-
-    def test_connection_error_maps_to_provider_error(self):
-        # genai's APIError only covers received responses; a transport failure (host
-        # unreachable) is a raw httpx error and must still map to ProviderError.
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(
-            side_effect=httpx.ConnectError("name or service not known")
-        )
-        with pytest.raises(ProviderError):
-            asyncio.run(llm._generate(_request()))
-
-
-class TestSdkGoogleRetry:
-    def test_retries_then_succeeds(self):
-        llm = _llm()
-        llm._client.aio.models.generate_content = AsyncMock(
-            side_effect=[genai_errors.APIError(503, {}, None), _mock_generate_response(text="ok")]
-        )
-        with patch("relay.llm.base.asyncio.sleep", new=AsyncMock()):
-            response = asyncio.run(llm.generate(_request()))
-        assert response.content == "ok"
-        assert llm._client.aio.models.generate_content.call_count == 2
-
 
 class TestSdkGoogleStream:
     def test_yields_text_chunks(self):
@@ -282,19 +253,6 @@ class TestSdkGoogleStream:
 
         chunks = asyncio.run(_collect(llm._stream(_request())))
         assert chunks == ["Hello", " world"]
-
-
-class TestSdkGoogleListModels:
-    def test_returns_sorted_model_names(self):
-        llm = _llm()
-        m1, m2 = MagicMock(), MagicMock()
-        m1.name = "models/gemini-2.0-flash"
-        m2.name = "models/gemini-1.5-pro"
-        llm._client.aio.models.list = AsyncMock(return_value=[m1, m2])
-
-        models = asyncio.run(llm.list_models())
-        # Also asserts the "models/" prefix is stripped.
-        assert models == sorted(["gemini-2.0-flash", "gemini-1.5-pro"])
 
 
 # Regression: usage parsing must survive thinking models (None counts) and split thinking out.

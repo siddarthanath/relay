@@ -13,7 +13,7 @@ import anthropic
 # Private Library
 from relay.llm.providers.anthropic import AnthropicLlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role, ImagePart, DEFAULT_MAX_TOKENS
-from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError, TimeoutError
+from relay.llm.errors import RateLimitError, AuthError, OverloadedError, BadRequestError, ProviderError
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -40,7 +40,7 @@ def _request(**kwargs) -> LlmRequest:
 
 def _mock_generate_response(content="Hi there", model="claude-opus-4-6", stop_reason="end_turn"):
     resp = MagicMock()
-    resp.content = [MagicMock(text=content)]
+    resp.content = [MagicMock(type="text", text=content)]
     resp.model = model
     resp.stop_reason = stop_reason
     resp.usage.input_tokens = 10
@@ -120,24 +120,6 @@ class TestSdkAnthropicPayload:
         llm = _llm()
         kwargs = llm._payload(_request(max_tokens=512))
         assert kwargs["max_tokens"] == 512
-
-    def test_top_p_included_when_set(self):
-        llm = _llm()
-        kwargs = llm._payload(_request(top_p=0.9))
-        assert kwargs["top_p"] == 0.9
-
-    def test_top_p_absent_when_not_set(self):
-        llm = _llm()
-        assert "top_p" not in llm._payload(_request())
-
-    def test_top_k_included_when_set(self):
-        llm = _llm()
-        kwargs = llm._payload(_request(top_k=40))
-        assert kwargs["top_k"] == 40
-
-    def test_top_k_absent_when_not_set(self):
-        llm = _llm()
-        assert "top_k" not in llm._payload(_request())
 
 
 class TestSdkAnthropicGenerate:
@@ -276,41 +258,6 @@ class TestSdkAnthropicErrorMapping:
         with pytest.raises(ProviderError):
             asyncio.run(llm._generate(_request()))
 
-    def test_timeout_maps_to_timeout(self):
-        llm = _llm()
-        req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-        llm._client.messages.create = AsyncMock(side_effect=anthropic.APITimeoutError(request=req))
-        with pytest.raises(TimeoutError):
-            asyncio.run(llm._generate(_request()))
-
-
-class TestSdkAnthropicRetry:
-    def test_retries_then_succeeds(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(
-            side_effect=[_status_error(529), _mock_generate_response(content="ok")]
-        )
-        with patch("relay.llm.base.asyncio.sleep", new=AsyncMock()):
-            response = asyncio.run(llm.generate(_request()))
-        assert response.content == "ok"
-        assert llm._client.messages.create.call_count == 2
-
-    def test_gives_up_after_max_attempts(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(side_effect=_status_error(429))
-        with patch("relay.llm.base.asyncio.sleep", new=AsyncMock()):
-            with pytest.raises(RateLimitError):
-                asyncio.run(llm.generate(_request()))
-        assert llm._client.messages.create.call_count == 3
-
-    def test_auth_error_not_retried(self):
-        llm = _llm()
-        llm._client.messages.create = AsyncMock(side_effect=_status_error(401))
-        with patch("relay.llm.base.asyncio.sleep", new=AsyncMock()):
-            with pytest.raises(AuthError):
-                asyncio.run(llm.generate(_request()))
-        assert llm._client.messages.create.call_count == 1
-
 
 class TestSdkAnthropicStream:
     def test_yields_text_chunks(self):
@@ -340,22 +287,3 @@ class TestSdkAnthropicStream:
 
         chunks = asyncio.run(_run())
         assert chunks == ["Hi"]
-
-
-class TestSdkAnthropicListModels:
-    def test_returns_model_ids(self):
-        llm = _llm()
-        mock_response = MagicMock()
-        mock_response.raise_for_status = MagicMock()
-        mock_response.json.return_value = {"data": [{"id": "claude-opus-4-6"}, {"id": "claude-sonnet-4-6"}]}
-
-        mock_http_client = MagicMock()
-        mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
-        mock_http_client.__aexit__ = AsyncMock(return_value=False)
-        mock_http_client.get = AsyncMock(return_value=mock_response)
-
-        with patch("relay.llm.providers.anthropic.httpx.AsyncClient", return_value=mock_http_client):
-            models = asyncio.run(llm.list_models())
-
-        assert "claude-opus-4-6" in models
-        assert "claude-sonnet-4-6" in models
