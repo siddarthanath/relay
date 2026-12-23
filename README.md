@@ -21,8 +21,10 @@ Providers are implemented on top of their official **SDKs**, wrapped behind a si
 ```bash
 git clone https://github.com/siddarthanath/relay
 cd relay
-pip install -e .
+uv sync --all-extras
 ```
+
+This needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also installs the right Python version.
 
 ### Approach 2: pip
 ```bash
@@ -196,26 +198,34 @@ Relay ships with two ready-made example interfaces (in `examples/`) for interact
 
 **CLI**
 ```bash
-python examples/cli.py
+uv run examples/cli.py
 ```
 
 **Streamlit app**
 ```bash
-streamlit run examples/streamlit_app.py
+uv run streamlit run examples/streamlit_app.py
 ```
 
 Both prompt for provider and API key at launch - nothing hardcoded, nothing stored. The Streamlit app pulls a live model list from the provider so you always see what's available.
 
-> The CLI needs the `cli` extra (`pip install -e ".[cli]"`) and the Streamlit app needs the `ui` extra (`pip install -e ".[ui]"`). Both are included in `all`.
+> The CLI needs the `cli` extra and the Streamlit app needs the `ui` extra. `uv sync --all-extras` installs both.
 
 
 ## Contributing
 
-Install the dev tools and the commit message hook once per clone:
+Set up once per clone:
 
 ```bash
-pip install -e ".[all,dev]"
-git config core.hooksPath .githooks
+uv sync --all-extras                    # Python, dependencies and dev tools, from uv.lock
+git config core.hooksPath .githooks     # commit message hook
+```
+
+Then, day to day:
+
+```bash
+uv run pytest
+uv run ruff check relay/ tests/ examples/
+uv lock --upgrade                       # move the locked dependencies to their newest versions
 ```
 
 Commit subjects use `type: message`, for example `fix: close the client on exit`. CI runs lint, tests (oldest and newest supported dependencies), a build, a link check and a secret scan on every pull request.
