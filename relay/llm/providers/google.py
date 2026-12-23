@@ -9,7 +9,7 @@ from google.genai import types
 from google.genai import errors as genai_errors
 
 # Private Library
-from relay.llm.base import BaseLlm, MAX_RETRIES
+from relay.llm.base import BaseLlm, MAX_RETRIES, TIMEOUT_SECONDS
 from relay.llm.schemas import Effort, LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 from relay.llm.errors import BadRequestError
 from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
@@ -32,7 +32,8 @@ class GoogleLlm(BaseLlm):
     def _create_client(self, api_key: str):
         # genai does not retry unless asked, and counts attempts rather than retries.
         retry = types.HttpRetryOptions(attempts=MAX_RETRIES + 1)
-        return genai.Client(api_key=api_key, http_options=types.HttpOptions(retry_options=retry))
+        options = types.HttpOptions(retry_options=retry, timeout=TIMEOUT_SECONDS * 1000)  # milliseconds
+        return genai.Client(api_key=api_key, http_options=options)
 
     async def _close_client(self) -> None:
         # genai holds separate async and sync clients; closing one leaves the other open.
@@ -40,6 +41,9 @@ class GoogleLlm(BaseLlm):
         self._client.close()
 
     def _status_code(self, exc: Exception) -> int | None:
+        # Gemini answers an invalid API key with a 400 rather than a 401.
+        if "API_KEY_INVALID" in str(exc):
+            return 401
         # google-genai exposes the HTTP status on `.code` rather than `.status_code`.
         return getattr(exc, "code", None)
 
@@ -64,14 +68,16 @@ class GoogleLlm(BaseLlm):
         # ``raw.text`` is None when a thinking model spends its whole budget reasoning and emits no
         # visible output — coalesce so the (str) contract and JSON parsing never see None.
         text = raw.text or ""
+        reason = raw.candidates[0].finish_reason if raw.candidates else None
+        finish_reason = reason.name if reason else "unknown"
         structured = None
         if request.structured_output_schema is not None:
             # response_mime_type=application/json guarantees raw.text is JSON.
-            structured = self._parse_structured_text(text, request.structured_output_schema)
+            structured = self._parse_structured_text(text, request.structured_output_schema, finish_reason)
         return LlmResponse(
             content=text,
             model=self.model_name,
-            finish_reason=raw.candidates[0].finish_reason.name if raw.candidates else "unknown",
+            finish_reason=finish_reason,
             usage=self._usage(raw.usage_metadata),
             structured=structured,
         )
@@ -106,7 +112,7 @@ class GoogleLlm(BaseLlm):
             max_output_tokens=base["max_tokens"],
             top_p=request.top_p,
             top_k=request.top_k,
-            system_instruction=request.system_prompt,
+            system_instruction=self._system_text(request),
         )
         if request.effort is Effort.none:
             # Gemini has no off switch; its lowest level still thinks (and bills for it).
@@ -116,14 +122,14 @@ class GoogleLlm(BaseLlm):
                 thinking_level=types.ThinkingLevel[request.effort.name.upper()]
             )
         if request.structured_output_schema is not None:
-            # Gemini's native structured-output path: JSON mime type + schema.
-            # response_schema accepts a JSON-schema dict (OpenAPI subset).
+            # response_json_schema takes standard JSON Schema; the older response_schema takes only
+            # an OpenAPI subset, and the SDK crashes on anything outside it.
             config_kwargs["response_mime_type"] = "application/json"
-            config_kwargs["response_schema"] = request.structured_output_schema
+            config_kwargs["response_json_schema"] = request.structured_output_schema
         return types.GenerateContentConfig(**config_kwargs)
 
     def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:
-        # System messages handled via system_instruction in config - exclude here.
+        # System messages go in system_instruction (see _system_text) - exclude here.
         return [
             {
                 "role": "model" if msg.role == Role.assistant else "user",

@@ -6,9 +6,9 @@
 from openai import AsyncOpenAI
 
 # Private Library
-from relay.llm.base import BaseLlm, MAX_RETRIES
+from relay.llm.base import BaseLlm, MAX_RETRIES, TIMEOUT_SECONDS
 from relay.llm.providers.openai import OpenAILlm
-from relay.llm.schemas import Effort
+from relay.llm.schemas import Effort, LlmRequest, LlmResponse
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
@@ -50,7 +50,22 @@ class OpenRouterLlm(OpenAILlm):
         BaseLlm.__init__(self, "openrouter", api_key, model_name)
 
     def _create_client(self, api_key: str):
-        return AsyncOpenAI(api_key=api_key, base_url=self._base_url, max_retries=MAX_RETRIES)
+        return AsyncOpenAI(
+            api_key=api_key, base_url=self._base_url, max_retries=MAX_RETRIES, timeout=TIMEOUT_SECONDS
+        )
+
+    def _status_code(self, exc: Exception) -> int | None:
+        # Mid-stream errors have no HTTP status, but OpenRouter puts the upstream one in the body.
+        body = getattr(exc, "body", None)
+        return super()._status_code(exc) or (body.get("code") if isinstance(body, dict) else None)
+
+    def _to_response(self, raw, request: LlmRequest) -> LlmResponse:
+        if not raw.choices:
+            # An upstream failure can arrive as a 200 whose body holds an error, not choices.
+            error = getattr(raw, "error", None) or {}
+            message = error.get("message") or "OpenRouter returned no choices"
+            raise self._error_for_status(error.get("code"), Exception(message))
+        return super()._to_response(raw, request)
 
     @staticmethod
     def _effort_kwargs(effort: Effort) -> dict:

@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 # Third Party Library
 
 # Private Library
-from relay.llm.base import MAX_RETRIES
 from relay.llm.providers.openrouter import OpenRouterLlm
 from relay.llm.providers.openai import OpenAILlm
 from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Role
@@ -59,16 +58,12 @@ class TestOpenRouterClientWiring:
     def test_client_created_with_base_url(self):
         with patch("relay.llm.providers.openrouter.AsyncOpenAI") as mock_client:
             OpenRouterLlm(api_key="fake-key", model_name="openai/gpt-4o-mini")
-        mock_client.assert_called_once_with(
-            api_key="fake-key", base_url=OpenRouterLlm.DEFAULT_BASE_URL, max_retries=MAX_RETRIES
-        )
+        assert mock_client.call_args.kwargs["base_url"] == OpenRouterLlm.DEFAULT_BASE_URL
 
     def test_client_created_with_custom_base_url(self):
         with patch("relay.llm.providers.openrouter.AsyncOpenAI") as mock_client:
             OpenRouterLlm(api_key="fake-key", base_url="https://proxy.example/api/v1")
-        mock_client.assert_called_once_with(
-            api_key="fake-key", base_url="https://proxy.example/api/v1", max_retries=MAX_RETRIES
-        )
+        assert mock_client.call_args.kwargs["base_url"] == "https://proxy.example/api/v1"
 
 
 class TestOpenRouterGenerate:

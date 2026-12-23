@@ -2,6 +2,7 @@
 
 # Standard Library
 import os
+import re
 from pathlib import Path
 
 # Private Library
@@ -20,7 +21,7 @@ def load_env_file(path: str | Path) -> None:
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f".env file not found: {path}")
-    with open(path) as f:
+    with open(path, encoding="utf-8-sig") as f:  # -sig drops the BOM some Windows editors add
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -28,6 +29,9 @@ def load_env_file(path: str | Path) -> None:
             if "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            # Strip optional surrounding quotes from the value
-            value = value.strip().strip('"').strip("'")
-            os.environ.setdefault(key.strip(), value)
+            key, value = key.strip().removeprefix("export ").strip(), value.strip()
+            if value[:1] in ('"', "'"):
+                value = value[1:].partition(value[0])[0]  # up to the closing quote
+            else:
+                value = re.split(r"(?:^|\s)#", value)[0].rstrip()  # drop a trailing comment
+            os.environ.setdefault(key, value)

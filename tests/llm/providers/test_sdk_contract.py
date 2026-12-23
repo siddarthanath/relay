@@ -17,8 +17,8 @@ import pytest
 from relay.llm import (
     AnthropicLlm, Effort, GoogleLlm, LlmMessage, LlmProviderRegistry, LlmRequest, OpenAILlm, OpenRouterLlm, Role,
 )
-from relay.llm.base import MAX_RETRIES
-from relay.llm.errors import AuthError, BadRequestError, ProviderError, RateLimitError, TimeoutError
+from relay.llm.base import MAX_RETRIES, TIMEOUT_SECONDS
+from relay.llm.errors import AuthError, BadRequestError, OverloadedError, ProviderError, RateLimitError, TimeoutError
 from relay.llm.schemas import DEFAULT_MAX_TOKENS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -341,3 +341,99 @@ def test_thinking_tokens_are_separate_from_visible_output(cls, usage, network):
     network.reply = lambda _request: (status, options)
     result = asyncio.run(_llm(cls).generate(_request())).usage
     assert (result.prompt_tokens, result.completion_tokens, result.thinking_tokens, result.total_tokens) == (1, 2, 7, 10)
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
+class TestRequestBasics:
+    def test_system_prompt_and_messages_all_sent(self, cls, network):
+        network.reply = _success(cls)
+        messages = [LlmMessage(role=Role.system, content="Rule B"), LlmMessage(role=Role.user, content="Hello")]
+        asyncio.run(_llm(cls).generate(LlmRequest(system_prompt="Rule A", messages=messages)))
+        body = network.requests[0].content.decode()
+        assert body.count("Rule A") == body.count("Rule B") == 1
+
+    def test_has_a_timeout(self, cls, network):
+        network.reply = _success(cls)
+        asyncio.run(_llm(cls).generate(_request()))
+        assert network.requests[0].extensions["timeout"]["read"] == TIMEOUT_SECONDS
+
+    def test_large_max_tokens_accepted_without_streaming(self, cls, network):
+        network.reply = _success(cls)
+        assert asyncio.run(_llm(cls).generate(_request(max_tokens=64_000))).content == "Hi"
+
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_missing_model_name_rejected_before_sending(self, cls, stream, network):
+        with pytest.raises(BadRequestError, match="model name"):
+            asyncio.run(cls(api_key="fake-key").generate(_request(), stream=stream))
+        assert network.requests == []
+
+
+# What pydantic generates for nested models, optional fields and constants, plus integer enums.
+RICH_SCHEMA = {
+    "type": "object",
+    "$defs": {"Item": {"type": "object", "properties": {"n": {"type": "integer", "enum": [0, 1]}}, "required": ["n"]}},
+    "properties": {
+        "items": {"type": "array", "items": {"$ref": "#/$defs/Item"}},
+        "note": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "version": {"type": "integer", "const": 1},
+    },
+    "required": ["items", "note", "version"],
+    "additionalProperties": False,
+}
+
+
+@pytest.mark.parametrize("cls", PROVIDERS)
+class TestStructuredOutput:
+    def test_rich_schema(self, cls, network):
+        data = {"items": [{"n": 1}], "note": None, "version": 1}
+        network.reply = _success(cls, text=json.dumps(data))
+        response = asyncio.run(_llm(cls).generate(_request(structured_output_schema=RICH_SCHEMA)))
+        assert response.structured == data
+
+    def test_top_level_list(self, cls, network):
+        network.reply = _success(cls, text="[1, 2]")
+        schema = {"type": "array", "items": {"type": "integer"}}
+        assert asyncio.run(_llm(cls).generate(_request(structured_output_schema=schema))).structured == [1, 2]
+
+    def test_cut_off_output_says_why(self, cls, network):
+        network.reply = _success(cls, text='{"items": ')
+        with pytest.raises(BadRequestError, match=r"(?i)finish reason: (stop|end_turn)"):
+            asyncio.run(_llm(cls).generate(_request(structured_output_schema=RICH_SCHEMA)))
+
+
+@pytest.mark.parametrize(("cls", "event", "expected"), [
+    (OpenAILlm, 'data: {"error": {"message": "boom", "type": "server_error", "code": "server_error"}}', ProviderError),
+    (OpenRouterLlm, 'data: {"error": {"message": "boom", "code": 429}}', RateLimitError),
+    (AnthropicLlm, 'event: error\ndata: {"type": "error", "error": {"type": "overloaded_error", "message": "boom"}}',
+     OverloadedError),
+    (GoogleLlm, 'data: {"error": {"message": "boom", "code": 503, "status": "UNAVAILABLE"}}', OverloadedError),
+])
+def test_error_in_the_middle_of_a_stream_is_typed(cls, event, expected, network):
+    network.reply = lambda _r: (200, {"text": f"{event}\n\n", "headers": {"content-type": "text/event-stream"}})
+    with pytest.raises(expected):
+        asyncio.run(_stream(_llm(cls)))
+
+
+def test_google_invalid_key_is_an_auth_error(network):
+    details = [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}]
+    error = {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT", "details": details}
+    network.reply = lambda _request: (400, {"json": {"error": error}})
+    with pytest.raises(AuthError):
+        asyncio.run(_llm(GoogleLlm).generate(_request()))
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ({"error": {"message": "upstream busy", "code": 503}}, OverloadedError),
+    ({"id": "1", "object": "chat.completion", "created": 1, "model": "m", "choices": []}, ProviderError),
+])
+def test_openrouter_success_status_without_choices(body, expected, network):
+    network.reply = lambda _request: (200, {"json": body})
+    with pytest.raises(expected):
+        asyncio.run(_llm(OpenRouterLlm).generate(_request()))
+
+
+def test_openrouter_missing_usage_is_zero(network):
+    status, options = _success(OpenRouterLlm)(None)
+    del options["json"]["usage"]
+    network.reply = lambda _request: (status, options)
+    assert asyncio.run(_llm(OpenRouterLlm).generate(_request())).usage.total_tokens == 0
