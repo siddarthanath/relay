@@ -1,0 +1,2 @@
+# Bash rejects CRLF line endings, so keep the hooks LF on Windows too.
+.githooks/* text eol=lf

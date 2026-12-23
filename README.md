@@ -17,17 +17,19 @@ Providers are implemented on top of their official **SDKs**, wrapped behind a si
 
 ## Install
 
-### Approach 1: GitHub
+### Approach 1: Clone
 ```bash
 git clone https://github.com/siddarthanath/relay
 cd relay
 pip install -e .
 ```
 
-### Approach 2: PyPI
+### Approach 2: pip
 ```bash
-pip install relay
+pip install "relay[all] @ git+https://github.com/siddarthanath/relay"
 ```
+
+> Relay is not on PyPI. `pip install relay` installs a different project with the same name.
 
 
 ## Architecture
@@ -200,6 +202,18 @@ streamlit run examples/streamlit_app.py
 Both prompt for provider and API key at launch - nothing hardcoded, nothing stored. The Streamlit app pulls a live model list from the provider so you always see what's available.
 
 > The CLI needs the `cli` extra (`pip install -e ".[cli]"`) and the Streamlit app needs the `ui` extra (`pip install -e ".[ui]"`). Both are included in `all`.
+
+
+## Contributing
+
+Install the dev tools and the commit message hook once per clone:
+
+```bash
+pip install -e ".[all,dev]"
+git config core.hooksPath .githooks
+```
+
+Commit subjects use `type: message`, for example `fix: close the client on exit`. CI runs lint, tests (oldest and newest supported dependencies), a build, a link check and a secret scan on every pull request.
 
 
 ## Citation
