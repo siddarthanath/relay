@@ -4,100 +4,95 @@
 import asyncio
 import queue
 import threading
+from collections.abc import Coroutine, Iterator
+from concurrent.futures import Future
 
 # Third Party Library
 import streamlit as st
 
 # Private Library
-from relay.llm.factory import LlmProviderFactory
-from relay.llm.schemas import LlmMessage, LlmRequest, Role
+from relay.llm import (
+    BaseLlm,
+    DEFAULT_MODEL_TIERS,
+    Effort,
+    LlmMessage,
+    LlmProviderFactory,
+    LlmRequest,
+    Role,
+    SUPPORTED_PROVIDERS,
+)
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
 
-def _get_loop() -> asyncio.AbstractEventLoop:
-    """Return a persistent event loop stored in session state."""
-    if "event_loop" not in st.session_state:
-        st.session_state.event_loop = asyncio.new_event_loop()
-    return st.session_state.event_loop
+@st.cache_resource
+def _event_loop() -> asyncio.AbstractEventLoop:
+    """Return the one background event loop that runs every provider call.
 
-def _stream_response(llm, request: LlmRequest):
+    Streamlit reruns the script on each interaction, but a provider's connections belong to
+    the loop that opened them, so the loop has to outlive the reruns.
+    """
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    return loop
+
+def _submit(coroutine: Coroutine) -> Future:
+    """Start a coroutine on the background loop."""
+    return asyncio.run_coroutine_threadsafe(coroutine, _event_loop())
+
+def _stream_response(llm: BaseLlm, request: LlmRequest) -> Iterator[str]:
     """Bridge async streaming to a sync generator for st.write_stream."""
-    q: queue.Queue = queue.Queue()
-    loop = _get_loop()
+    chunks: queue.Queue[str | None] = queue.Queue()
 
-    def _run() -> None:
-        asyncio.set_event_loop(loop)
+    async def _produce() -> None:
+        async for chunk in await llm.generate(request, stream=True):
+            chunks.put(chunk)
 
-        async def _async_stream() -> None:
-            async for chunk in await llm.generate(request, stream=True):
-                q.put(chunk)
-            q.put(None)
+    future = _submit(_produce())
+    # Runs on success and on failure, so the loop below always ends.
+    future.add_done_callback(lambda _: chunks.put(None))
+    try:
+        while (chunk := chunks.get()) is not None:
+            yield chunk
+        future.result()  # Raises if the stream failed
+    finally:
+        future.cancel()
 
-        loop.run_until_complete(_async_stream())
-
-    threading.Thread(target=_run, daemon=True).start()
-
-    while True:
-        chunk = q.get()
-        if chunk is None:
-            break
-        yield chunk
+async def _list_models(provider: str, api_key: str) -> list[str]:
+    async with LlmProviderFactory.create(provider, api_key) as llm:
+        return await llm.list_models()
 
 def _init_state() -> None:
     defaults = {
-        "history":          [],
-        "llm":              None,
-        "model_name":       None,
-        "event_loop":       None,
-        "available_models": [],
-        "models_context":   None,   # "{model_family}" — used to invalidate cache
+        "history":         [],
+        "llm":             None,
+        "listed_models":   [],
+        "listed_provider": None,   # The provider that listed_models came from
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
-    if st.session_state.event_loop is None:
-        st.session_state.event_loop = asyncio.new_event_loop()
 
-def _handle_load_models() -> None:
-    api_key = st.session_state.get("api_key", "").strip()
-    model = st.session_state.get("model_family", "google")
-
+def _handle_load_models(provider: str, api_key: str) -> None:
     if not api_key:
-        st.sidebar.error("Enter an API key first.")
+        st.error("Enter an API key first.")
         return
 
-    with st.sidebar:
-        with st.spinner("Loading models..."):
-            try:
-                temp_llm = LlmProviderFactory.create(model, api_key)
-                models   = asyncio.run(temp_llm.list_models())
-                st.session_state.available_models = models
-                st.session_state.models_context   = model
-                # Reset connected LLM - model list changed
-                st.session_state.llm = None
-                st.session_state.model_name = None
-            except Exception as e:
-                st.error(f"Failed to load models: {e}")
+    with st.spinner("Loading models..."):
+        try:
+            st.session_state.listed_models   = _submit(_list_models(provider, api_key)).result()
+            st.session_state.listed_provider = provider
+        except Exception as e:
+            st.error(f"Failed to load models: {e}")
 
-def _handle_connect() -> None:
-    api_key = st.session_state.get("api_key", "").strip()
-    model = st.session_state.get("model_family", "google")
-    model_name = st.session_state.get("model_version", "")
-
+def _handle_connect(provider: str, api_key: str, model_name: str) -> None:
     if not api_key:
-        st.sidebar.error("API key is required.")
-        return
-    if not model_name:
-        st.sidebar.error("Load models and select one first.")
+        st.error("API key is required.")
         return
 
-    with st.sidebar:
-        with st.spinner("Connecting..."):
-            try:
-                st.session_state.llm        = LlmProviderFactory.create(model, api_key, model_name)
-                st.session_state.model_name = model_name
-            except Exception as e:
-                st.error(f"Failed to connect: {e}")
+    try:
+        st.session_state.llm = LlmProviderFactory.create(provider, api_key, model_name)
+    except Exception as e:
+        st.error(f"Failed to connect: {e}")
 
 def _sidebar() -> None:
     with st.sidebar:
@@ -116,37 +111,42 @@ def _sidebar() -> None:
 
         st.subheader("Configuration")
 
-        st.selectbox("Interface Provider", ["native"], key="provider")
-        model = st.selectbox("Model Family", ["anthropic", "google", "openai"], key="model_family")
+        provider = st.selectbox("Provider", SUPPORTED_PROVIDERS, key="model_provider")
+        api_key = st.text_input("API Key", type="password", placeholder=f"{provider} API key", key="api_key").strip()
 
-        st.text_input("API Key", type="password", placeholder=f"{model.capitalize()} API key", key="api_key")
+        if st.button("Load all models"):
+            _handle_load_models(provider, api_key)
 
-        # Invalidate cached model list when the model family changes.
-        if st.session_state.models_context != model:
-            st.session_state.available_models = []
-            st.session_state.models_context   = model
-
-        if st.button("Load Models", use_container_width=True):
-            _handle_load_models()
-
-        if st.session_state.available_models:
-            st.selectbox("Model Version", st.session_state.available_models, key="model_version")
-        else:
-            st.caption("Load models to see available options.")
+        # The default models need no lookup; loading adds everything else the provider offers.
+        tiers = {name: tier for tier, name in DEFAULT_MODEL_TIERS[provider].items()}
+        listed = st.session_state.listed_models if st.session_state.listed_provider == provider else []
+        model_name = st.selectbox(
+            "Model",
+            [*tiers, *(name for name in listed if name not in tiers)],
+            format_func=lambda name: f"{name} ({tiers[name]})" if name in tiers else name,
+            key="model_name",
+        )
+        st.selectbox(
+            "Effort",
+            [None, *Effort],
+            format_func=lambda effort: effort or "model default",
+            key="effort",
+        )
 
         st.divider()
 
         col1, col2 = st.columns(2)
         with col1:
-            if st.button("Connect", type="primary", use_container_width=True):
-                _handle_connect()
+            connect = st.button("Connect", type="primary")
         with col2:
-            if st.button("Clear", use_container_width=True):
+            if st.button("Clear"):
                 st.session_state.history = []
                 st.rerun()
 
+        if connect:
+            _handle_connect(provider, api_key, model_name)
         if st.session_state.llm:
-            st.success(f"Connected: **{st.session_state.model_name}**")
+            st.success(f"Connected: **{st.session_state.llm.model_name}**")
 
 def main() -> None:
     st.set_page_config(page_title="Relay", page_icon="🔁", layout="wide")
@@ -174,7 +174,7 @@ def main() -> None:
             st.markdown(prompt)
 
         st.session_state.history.append(LlmMessage(role=Role.user, content=prompt))
-        request = LlmRequest(messages=st.session_state.history)
+        request = LlmRequest(messages=st.session_state.history, effort=st.session_state.effort)
 
         with st.chat_message("assistant"):
             try:
