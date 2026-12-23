@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Relay commit-msg hook. Install once per clone:
+#   git config core.hooksPath .githooks
+set -euo pipefail
+
+msg="$(cat "$1")"
+subject="$(head -n1 "$1")"
+
+# 1. No AI attribution in history.
+if printf '%s' "$msg" | grep -qiE 'co-authored-by:[[:space:]]*(claude|anthropic|gpt|copilot)|generated with[[:space:]]+\[?(claude|chatgpt|copilot)'; then
+  echo "commit-msg: remove AI attribution (Co-Authored-By / 'Generated with …')." >&2
+  exit 1
+fi
+
+# 2. Format: 'type: message', with a lowercase type and no [brackets] around it.
+# Git writes merge, revert and fixup subjects itself, so those are exempt.
+if ! printf '%s' "$subject" | grep -qE '^([a-z]+(\(.+\))?: .+|(Merge|Revert|fixup!|squash!) .+)'; then
+  echo "commit-msg: subject must be 'type: message' (e.g. 'docs: fix a broken link')." >&2
+  exit 1
+fi
