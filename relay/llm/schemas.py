@@ -2,7 +2,7 @@
 
 # Standard Library
 from typing import Literal, Annotated
-from enum import Enum
+from enum import StrEnum
 
 # Third Party Library
 from pydantic import BaseModel, Field
@@ -17,24 +17,35 @@ from pydantic import BaseModel, Field
 DEFAULT_MAX_TOKENS = 8192
 
 
-class Role(str, Enum):
+class Role(StrEnum):
     user = "user"
     assistant = "assistant"
     system = "system"
 
 
-class ModelTier(str, Enum):
-    """Capability tier for selecting a model by task difficulty rather than by name.
+class ModelTier(StrEnum):
+    """Which model to use, chosen by capability rather than by name.
 
-    A tier is a level the caller maps to a concrete model per provider (see
-    ``LlmProviderRegistry(model_tiers=...)``), so an easy task can be routed to
-    ``light`` and a hard one to ``powerful`` without hardcoding model ids here.
-    ``standard`` is the default when a tier is not specified.
+    Each provider's tiers map to concrete models in ``DEFAULT_MODEL_TIERS``, which
+    ``LlmProviderRegistry(model_tiers=...)`` can override. ``balanced`` is the default.
     """
 
-    light = "light"
-    standard = "standard"
+    fast = "fast"
+    balanced = "balanced"
     powerful = "powerful"
+
+
+class Effort(StrEnum):
+    """How hard the chosen model should think, independent of which model it is.
+
+    Not every model accepts every level (many cannot turn thinking off, so they reject
+    ``none``); an unsupported level raises ``BadRequestError``.
+    """
+
+    none = "none"
+    low = "low"
+    medium = "medium"
+    high = "high"
 
 
 class TextPart(BaseModel):
@@ -95,6 +106,9 @@ class LlmRequest(BaseModel):
         default=DEFAULT_MAX_TOKENS,
         ge=1,
         description="Maximum output tokens, including thinking (always bounded, so worst-case cost is known before the call)",
+    )
+    effort: Effort | None = Field(
+        default=None, description="How hard the model should think; None uses the model's own default"
     )
 
     # Advanced features

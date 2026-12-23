@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
   schedule:
     - cron: "0 6 * * 1" # Mondays: a new SDK release can break Relay with no commit here
 
@@ -27,7 +28,7 @@ jobs:
       - name: Ruff
         run: ruff check relay/ tests/ examples/
 
-  test: # newest release of every dependency
+  test: # newest Python and newest release of every dependency
     name: test
     runs-on: ubuntu-latest
     steps:
@@ -35,7 +36,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.14"
 
       - name: Install dependencies
         run: pip install -e ".[all,dev]"
@@ -51,7 +52,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
       - name: Install dependencies
         run: |
@@ -76,6 +77,23 @@ jobs:
 
       - name: Build wheel + sdist
         run: python -m build
+
+  models: # weekly or on demand only, so an outage of the catalogue never blocks a pull request
+    name: models
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: pip install -e ".[openai,anthropic,google]"
+
+      - name: Check that the default models still exist
+        run: python .github/scripts/check_default_models.py
 
   links:
     name: links

@@ -8,8 +8,8 @@ import openai
 from openai import AsyncOpenAI
 
 # Private Library
-from relay.llm.base import BaseLlm, MAX_RETRIES, STRUCTURED_OUTPUT_NAME
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, ImagePart
+from relay.llm.base import BaseLlm, MAX_RETRIES
+from relay.llm.schemas import Effort, LlmMessage, LlmRequest, LlmResponse, Usage, ImagePart
 from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -59,14 +59,21 @@ class OpenAILlm(BaseLlm):
     def _usage(um) -> Usage:
         """Build typed usage from OpenAI's ``usage`` object.
 
-        ``thinking_tokens`` stays 0 here; reasoning-model reasoning-token accounting
-        (``completion_tokens_details.reasoning_tokens``) is wired in the v2 thinking work.
+        OpenAI counts reasoning inside ``completion_tokens``, so it is split out here.
         """
+        details = um.completion_tokens_details
+        thinking = (details.reasoning_tokens if details else 0) or 0
         return Usage(
             prompt_tokens=um.prompt_tokens,
-            completion_tokens=um.completion_tokens,
+            completion_tokens=um.completion_tokens - thinking,
             total_tokens=um.total_tokens,
+            thinking_tokens=thinking,
         )
+
+    @staticmethod
+    def _effort_kwargs(effort: Effort) -> dict:
+        """Translate effort into request arguments (overridden where the API differs)."""
+        return {"reasoning_effort": effort.value}
 
     def _payload(self, request: LlmRequest) -> dict:
         kwargs = {
@@ -74,6 +81,8 @@ class OpenAILlm(BaseLlm):
             "messages": self._build_messages(request),
         }
         kwargs[self._MAX_TOKENS_PARAM] = kwargs.pop("max_tokens")
+        if request.effort is not None:
+            kwargs.update(self._effort_kwargs(request.effort))
         if request.top_p is not None:
             kwargs["top_p"] = request.top_p
         if request.frequency_penalty is not None:
@@ -87,7 +96,7 @@ class OpenAILlm(BaseLlm):
             kwargs["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": STRUCTURED_OUTPUT_NAME,
+                    "name": "structured_output",
                     "schema": request.structured_output_schema,
                 },
             }

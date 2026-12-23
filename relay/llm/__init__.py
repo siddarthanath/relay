@@ -1,6 +1,7 @@
 from relay.llm.providers import AnthropicLlm, GoogleLlm, OpenAILlm, OpenRouterLlm
 from relay.llm.base import BaseLlm
 from relay.llm.factory import LlmProviderFactory, LlmModelProviderTypes, SUPPORTED_PROVIDERS
+from relay.llm.models import DEFAULT_MODEL_TIERS
 from relay.llm.registry import LlmProviderRegistry
 from relay.llm.schemas import (
     LlmMessage,
@@ -9,6 +10,7 @@ from relay.llm.schemas import (
     Usage,
     Role,
     ModelTier,
+    Effort,
     ContentPart,
     TextPart,
     ImagePart,
@@ -30,6 +32,8 @@ __all__ = [
     "Usage",
     "Role",
     "ModelTier",
+    "Effort",
+    "DEFAULT_MODEL_TIERS",
     "ContentPart",
     "TextPart",
     "ImagePart",

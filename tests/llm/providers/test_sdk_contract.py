@@ -14,9 +14,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 # Private Library
-from relay.llm import AnthropicLlm, GoogleLlm, LlmMessage, LlmRequest, OpenAILlm, OpenRouterLlm, Role
+from relay.llm import AnthropicLlm, Effort, GoogleLlm, LlmMessage, LlmRequest, OpenAILlm, OpenRouterLlm, Role
 from relay.llm.base import MAX_RETRIES
-from relay.llm.errors import AuthError, ProviderError, RateLimitError, TimeoutError
+from relay.llm.errors import AuthError, BadRequestError, ProviderError, RateLimitError, TimeoutError
 from relay.llm.schemas import DEFAULT_MAX_TOKENS
 
 # ────────────────────────────────────────────────────── Code ──────────────────────────────────────────────────────── #
@@ -248,3 +248,66 @@ def test_output_cap_parameter_name(cls, sent, absent, network):
     body = json.loads(network.requests[0].content)
     assert body[sent] == DEFAULT_MAX_TOKENS
     assert absent not in body
+
+
+class TestEffort:
+    """Effort in each provider's own wire format."""
+
+    @staticmethod
+    def _body(cls, network, **kwargs):
+        network.reply = _success(cls)
+        asyncio.run(_llm(cls).generate(_request(**kwargs)))
+        return json.loads(network.requests[0].content)
+
+    @pytest.mark.parametrize("effort", [Effort.low, Effort.medium, Effort.high])
+    def test_levels(self, effort, network):
+        level = effort.value
+        assert self._body(OpenAILlm, network, effort=effort)["reasoning_effort"] == level
+        network.requests.clear()
+        assert self._body(OpenRouterLlm, network, effort=effort)["reasoning"] == {"effort": level}
+        network.requests.clear()
+        body = self._body(AnthropicLlm, network, effort=effort)
+        assert (body["thinking"], body["output_config"]) == ({"type": "adaptive"}, {"effort": level})
+        network.requests.clear()
+        config = self._body(GoogleLlm, network, effort=effort)["generationConfig"]
+        assert config["thinkingConfig"] == {"thinking_level": level.upper()}
+
+    def test_none_turns_thinking_off(self, network):
+        assert self._body(OpenAILlm, network, effort=Effort.none)["reasoning_effort"] == "none"
+        network.requests.clear()
+        assert self._body(OpenRouterLlm, network, effort=Effort.none)["reasoning"] == {"effort": "none"}
+        network.requests.clear()
+        body = self._body(AnthropicLlm, network, effort=Effort.none)
+        assert body["thinking"] == {"type": "disabled"}
+        assert "output_config" not in body
+
+    def test_google_rejects_none_before_sending(self, network):
+        with pytest.raises(BadRequestError, match="cannot turn thinking off"):
+            self._body(GoogleLlm, network, effort=Effort.none)
+        assert network.requests == []
+
+    @pytest.mark.parametrize("cls", PROVIDERS)
+    def test_nothing_sent_when_unset(self, cls, network):
+        body = json.dumps(self._body(cls, network))
+        assert not any(word in body for word in ("reasoning", "thinking", "effort"))
+
+    def test_anthropic_effort_and_schema_share_output_config(self, network):
+        schema = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+        network.reply = _success(AnthropicLlm, text='{"n": 1}')
+        request = _request(effort=Effort.low, structured_output_schema=schema)
+        assert asyncio.run(_llm(AnthropicLlm).generate(request)).structured == {"n": 1}
+        assert set(json.loads(network.requests[0].content)["output_config"]) == {"effort", "format"}
+
+
+@pytest.mark.parametrize(("cls", "usage"), [
+    (OpenAILlm, {"completion_tokens": 9, "total_tokens": 10, "completion_tokens_details": {"reasoning_tokens": 7}}),
+    (OpenRouterLlm, {"completion_tokens": 9, "total_tokens": 10, "completion_tokens_details": {"reasoning_tokens": 7}}),
+    (AnthropicLlm, {"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 7}}),
+    (GoogleLlm, {"candidatesTokenCount": 2, "thoughtsTokenCount": 7, "totalTokenCount": 10}),
+])
+def test_thinking_tokens_are_separate_from_visible_output(cls, usage, network):
+    status, options = _success(cls)(None)
+    options["json"]["usageMetadata" if cls is GoogleLlm else "usage"].update(usage)
+    network.reply = lambda _request: (status, options)
+    result = asyncio.run(_llm(cls).generate(_request())).usage
+    assert (result.prompt_tokens, result.completion_tokens, result.thinking_tokens, result.total_tokens) == (1, 2, 7, 10)

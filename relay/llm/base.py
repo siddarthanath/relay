@@ -29,10 +29,6 @@ from relay.llm.errors import (
 # the two would multiply.
 MAX_RETRIES = 2
 
-# Canonical name for the structured-output artifact: the forced tool (Anthropic) and the
-# json_schema response format (OpenAI). One constant so the providers never drift apart.
-STRUCTURED_OUTPUT_NAME = "structured_output"
-
 
 class BaseLlm(ABC):
     """Abstract base class for LLM providers.

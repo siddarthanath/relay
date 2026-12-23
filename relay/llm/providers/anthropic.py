@@ -1,7 +1,6 @@
 # ───────────────────────────────────────────────────── Imports ────────────────────────────────────────────────────── #
 
 # Standard Library
-import json
 from collections.abc import AsyncIterator
 
 # Third Party Library
@@ -9,8 +8,8 @@ import anthropic
 from anthropic import AsyncAnthropic
 
 # Private Library
-from relay.llm.base import BaseLlm, MAX_RETRIES, STRUCTURED_OUTPUT_NAME
-from relay.llm.schemas import LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
+from relay.llm.base import BaseLlm, MAX_RETRIES
+from relay.llm.schemas import Effort, LlmMessage, LlmRequest, LlmResponse, Usage, Role, ImagePart
 from relay.llm.errors import BadRequestError
 from relay.utils.http import HTTP_CONNECTION_ERRORS, HTTP_TIMEOUT_ERRORS
 
@@ -38,15 +37,12 @@ class AnthropicLlm(BaseLlm):
                 yield text
 
     def _to_response(self, raw, request: LlmRequest) -> LlmResponse:
+        # Text is not always the first block, and there may be none (e.g. budget exhausted).
+        content = "".join(block.text for block in raw.content if block.type == "text")
         structured = None
         if request.structured_output_schema is not None:
-            # Structured output arrives as the forced tool's input (already a dict).
-            tool_input = self._extract_tool_input(raw)
-            structured = self._validate_structured(tool_input, request.structured_output_schema)
-            content = json.dumps(tool_input)
-        else:
-            # Text is not always the first block, and there may be none (e.g. budget exhausted).
-            content = "".join(block.text for block in raw.content if block.type == "text")
+            # The json_schema output format returns the JSON as the message text.
+            structured = self._parse_structured_text(content, request.structured_output_schema)
         return LlmResponse(
             content=content,
             model=raw.model,
@@ -59,23 +55,30 @@ class AnthropicLlm(BaseLlm):
     def _usage(um) -> Usage:
         """Build typed usage from Anthropic's ``usage`` object.
 
-        Anthropic reports no total, so it is summed. ``thinking_tokens`` stays 0 here;
-        extended-thinking token accounting is wired in the v2 thinking work.
+        Anthropic reports no total, so it is summed. It counts thinking inside
+        ``output_tokens``, so that is split out here. The breakdown is read from a dump
+        because older SDKs have no typed field for it.
         """
+        details = um.model_dump().get("output_tokens_details") or {}
+        thinking = details.get("thinking_tokens") or 0
         return Usage(
             prompt_tokens=um.input_tokens,
-            completion_tokens=um.output_tokens,
+            completion_tokens=um.output_tokens - thinking,
             total_tokens=um.input_tokens + um.output_tokens,
+            thinking_tokens=thinking,
         )
 
     @staticmethod
-    def _extract_tool_input(raw) -> dict:
-        """Pull the input dict from the forced-tool-use block in the response."""
-        for block in raw.content:
-            if getattr(block, "type", None) == "tool_use":
-                return block.input
-        # Model failed to emit the tool call it was forced into — treat as malformed.
-        raise BadRequestError("Structured output tool call was not present in the response")
+    def _output_schema(schema: dict) -> dict:
+        """Adapt a JSON schema to the subset Claude accepts.
+
+        The SDK moves unsupported constraints into descriptions; Relay still validates the
+        response against the caller's original schema.
+        """
+        try:
+            return anthropic.transform_schema(schema)
+        except (ValueError, AssertionError) as e:
+            raise BadRequestError(f"Claude does not support this structured_output_schema: {e}") from e
 
     def _payload(self, request: LlmRequest) -> dict:
         kwargs = {
@@ -91,15 +94,20 @@ class AnthropicLlm(BaseLlm):
         sampling = {name: value for name, value in sampling.items() if value is not None}
         if sampling:
             kwargs["extra_body"] = sampling
+        output_config = {}
+        if request.effort is Effort.none:
+            kwargs["thinking"] = {"type": "disabled"}
+        elif request.effort is not None:
+            # Some models only think when asked to, so effort alone would not be enough.
+            kwargs["thinking"] = {"type": "adaptive"}
+            output_config["effort"] = request.effort.value
         if request.structured_output_schema is not None:
-            # Anthropic has no JSON-schema response mode, so we force a single tool call
-            # whose input_schema *is* the requested schema and read the tool input back.
-            kwargs["tools"] = [{
-                "name": STRUCTURED_OUTPUT_NAME,
-                "description": "Return the result strictly matching the provided JSON schema.",
-                "input_schema": request.structured_output_schema,
-            }]
-            kwargs["tool_choice"] = {"type": "tool", "name": STRUCTURED_OUTPUT_NAME}
+            output_config["format"] = {
+                "type": "json_schema",
+                "schema": self._output_schema(request.structured_output_schema),
+            }
+        if output_config:
+            kwargs["output_config"] = output_config
         return kwargs
 
     def _convert_messages(self, messages: list[LlmMessage]) -> list[dict]:

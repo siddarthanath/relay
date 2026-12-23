@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "A minimal unified Python framework for LLMs."
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 authors = [
     { name = "Siddartha Nath" }
@@ -18,7 +18,7 @@ keywords = ["llm", "ai", "openai", "anthropic", "google", "native", "sdk"]
 
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
     "Operating System :: OS Independent",
     "License :: OSI Approved :: MIT License",
 ]
@@ -66,5 +66,5 @@ packages = ["relay"]
 # Lint is scoped to: E9 (syntax/runtime errors), F (pyflakes — unused imports, undefined
 # names, etc.) and UP (pyupgrade). UP enforces modern built-in generics (list/dict) and
 # the X | None union syntax over typing.List/Dict/Optional/Union, matching requires-python
-# >= 3.10.
+# >= 3.11.
 select = ["E9", "F", "UP"]
